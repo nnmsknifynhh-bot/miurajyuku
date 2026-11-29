@@ -85,6 +85,7 @@ function publicUser(u) {
     visitDays: u.visit_days ? u.visit_days.split(',').map(Number) : [], visitTime: u.visit_time || null,
     classDays: u.class_days ? u.class_days.split(',').map(Number) : [],
     school: u.school || null,
+    ipRule: (() => { try { return u.ip_rule ? JSON.parse(u.ip_rule) : null; } catch (e) { return null; } })(), // 一般：ポイントの曜日・時間帯
     parentLabel: u.parent_label || null, // 保護者の呼び名
     trialUntil: u.trial_until || null,
     hair: u.staff_hair || null, // 先生・オーナーの髪型
@@ -352,7 +353,7 @@ app.get('/api/me/ganbari', auth.requireAuth, (req, res) => {
     pair: u.role === 'student' && !u.trial_until ? referral.pairOf(u.id) : null,
     mySeat: u.role === 'student' ? myseat.statusOf(u.id) : null,
     referralWeek: referral.weekOn() ? referral.getConfig().week : null,
-    rules: { minutesPerPoint: c.minutesPerPoint, streakMin: ganbari.streakMinFor(u.id, c), window: ganbari.rulesSrc(c, ganbari.groupOf(u.grade)).window, window2: ganbari.rulesSrc(c, ganbari.groupOf(u.grade)).window2, requireSeat: c.requireSeat, today: ganbari.ruleFor(today, c, ganbari.groupOf(u.grade)) },
+    rules: (() => { const td = ganbari.ruleForUser(u.id, u.grade, today, c), ip = ganbari.groupOf(u.grade) === 'ip', src = ip ? null : ganbari.rulesSrc(c, ganbari.groupOf(u.grade)); return { minutesPerPoint: c.minutesPerPoint, streakMin: ganbari.streakMinFor(u.id, c), window: ip ? (td.windows[0] || null) : src.window, window2: ip ? (td.windows[1] || null) : src.window2, requireSeat: c.requireSeat, today: td }; })(),
   });
 });
 app.post('/api/me/shop/buy', auth.requireAuth, (req, res) => {
@@ -708,7 +709,7 @@ admin.delete('/users/:id', requireOwner, async (req, res) => {
   res.json({ ok: true });
 });
 // 🎓 生徒全員の学年を1つ上げる（4月）。前の学年をとっておき、元に戻せる
-const promoteTargets = () => db.prepare("SELECT id, grade FROM users WHERE role = 'student' AND grade IS NOT NULL AND grade NOT IN ('卒業', '大人') AND trial_until IS NULL").all();
+const promoteTargets = () => db.prepare("SELECT id, grade FROM users WHERE role = 'student' AND grade IS NOT NULL AND grade NOT IN ('卒業', '大人', '一般') AND trial_until IS NULL").all();
 admin.get('/grades/promote', requireOwner, (req, res) => {
   let undo = null; try { undo = JSON.parse(getSetting('grade_promote_undo', 'null')); } catch (e) {}
   res.json({ count: promoteTargets().length, undo: undo ? { at: undo.at, count: Object.keys(undo.grades).length } : null });
@@ -866,11 +867,14 @@ admin.post('/users', requireOwner, (req, res) => {
   if (!visit) return bad(res, '来る曜日と時刻が正しくありません');
   const classDays = role === 'student' ? ganbari.normClassDays(b.classDays) : null;
   if (classDays === undefined) return bad(res, '授業の曜日が正しくありません');
+  const ip = grade === ganbari.GENERAL ? ganbari.normIpRule(b.ipRule) : { v: null };
+  if (ip.error) return bad(res, ip.error);
   const id = transaction(() => {
     const r = db.prepare('INSERT INTO users (login_id, display_name, role, password_hash, avatar_color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(loginId, displayName, role, auth.hashPassword(b.password), color, now(), now());
     const id = Number(r.lastInsertRowid);
     if (grade) db.prepare('UPDATE users SET grade = ? WHERE id = ?').run(grade, id);
+    if (ip.v) db.prepare('UPDATE users SET ip_rule = ? WHERE id = ?').run(JSON.stringify(ip.v), id);
     if (role === 'student') db.prepare('UPDATE users SET birthday = ?, birthday_public = ?, visit_days = ?, visit_time = ?, class_days = ?, school = ? WHERE id = ?').run(birthday, b.birthdayPublic === false ? 0 : 1, visit.days, visit.time, classDays, cleanSchool(b.school), id);
     applyPermissionsAndRooms(id, role, b.permissions, b.rooms);
     return id;
@@ -923,6 +927,12 @@ admin.patch('/users/:id', requireOwner, (req, res) => {
       const v = ganbari.normVisit(b.visitDays, b.visitTime);
       if (!v) return '来る曜日と時刻が正しくありません（曜日をえらんだら時刻も入れてください）';
       db.prepare('UPDATE users SET visit_days = ?, visit_time = ? WHERE id = ?').run(v.days, v.time, id); changes.push('visit');
+    }
+    if (b.ipRule !== undefined) {
+      if (target.role !== 'student') return 'ポイントの曜日・時間帯は生徒だけに設定できます';
+      const ip = ganbari.normIpRule(b.ipRule);
+      if (ip.error) return ip.error;
+      db.prepare('UPDATE users SET ip_rule = ? WHERE id = ?').run(ip.v ? JSON.stringify(ip.v) : null, id); changes.push('ipRule');
     }
     if (b.school !== undefined) {
       if (target.role !== 'student') return '学校名は生徒だけに設定できます';

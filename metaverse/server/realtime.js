@@ -166,6 +166,7 @@ function entryError(p, roomId) {
   if (!canEnterRoom(p.user, room)) {
     if (p.user.role === 'student' && /^小[1-6]$/.test(p.user.grade || '')) return '小学生は「小学生自習室」で自習してね（入れるのはロビーと小学生自習室です）';
     if (p.user.role === 'student' && room.id === 'class2') return '小学生自習室は小学生の部屋です';
+    if (p.user.role === 'student' && p.user.grade === '一般') return '「高校生自習室」で自習してください';
     if (p.user.role === 'student' && room.type === 'study') return room.id === 'class3' ? '高校生自習室は高校生の部屋です' : '高校生は「高校生自習室」で自習してね';
     return p.user.role === 'teacher' ? `${room.name}には入れません（担当の教室ではありません）` : `${room.name}には入れません`;
   }
@@ -317,7 +318,7 @@ const WELCOME_KINDS = ['👋', '😊', '💪', '✨'];
 const WELCOME_WINDOW_MS = 3 * 60_000; // 入ってきてから3分のあいだ送れる
 const REPLY_WINDOW_MS = 10 * 60_000;  // もらってから10分のあいだ返せる
 const isES = (u) => u.role === 'student' && /^小[1-6]$/.test(u.grade || '');
-const isHSu = (u) => u.role === 'student' && /^高[123]$/.test(u.grade || '');
+const isHSu = (u) => u.role === 'student' && (/^高[123]$/.test(u.grade || '') || u.grade === '一般'); // 一般も高校生自習室の仲間
 const welcomeRoomOf = (p) => p.room === 'class2' && isES(p.user) ? 'es' : p.room === 'class3' && isHSu(p.user) ? 'hs' : null;
 const welcomeSent = new Map(); // `${day}|${kind}|${from}>${to}` -> 時刻（1日1回）
 const welcomeGot = new Map();  // `${to}<${from}` -> もらった時刻（返せるか）
@@ -987,7 +988,7 @@ function attach(httpServer) {
 
     // ── 自習室の見守りカメラのオン/オフ（表示用。写真そのものは HTTP で送る） ──
     socket.on('study-camera', (d) => {
-      const on = !!(d && d.on) && p.user.role === 'student' && p.user.grade !== '大人' && SM.isStudyRoom(p.room) && studyPhotosEnabled();
+      const on = !!(d && d.on) && p.user.role === 'student' && p.user.grade !== '大人' && p.user.grade !== '一般' && SM.isStudyRoom(p.room) && studyPhotosEnabled();
       if (on === !!p.studyCam) return;
       p.studyCam = on;
       io.emit('user-updated', { id: p.id, studyCam: on });

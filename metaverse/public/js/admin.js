@@ -206,7 +206,12 @@
       cb.checked = !!(u && u.classDays && u.classDays.includes(i));
       lab.append(cb, document.createTextNode(w)); cbox.append(lab);
     });
-    const syncVisit = () => { $('#visit-field').hidden = currentRole() !== 'student' || !/^高[123]$/.test($('#f-grade').value); };
+    // 一般：ポイントがつく曜日と時間帯（一人ずつ）
+    { const ip = (u && u.ipRule) || null, box = $('#f-ipdays'); box.textContent = '';
+      ['日', '月', '火', '水', '木', '金', '土'].forEach((w, i) => { const lab = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.value = String(i); cb.checked = !!(ip && ip.days.includes(i)); lab.append(cb, document.createTextNode(w)); box.append(lab); });
+      const ws = (ip && ip.windows) || [];
+      $('#f-ip1s').value = ws[0] ? ws[0].start : ''; $('#f-ip1e').value = ws[0] ? ws[0].end : ''; $('#f-ip2s').value = ws[1] ? ws[1].start : ''; $('#f-ip2e').value = ws[1] ? ws[1].end : ''; }
+    const syncVisit = () => { $('#visit-field').hidden = currentRole() !== 'student' || !/^高[123]$/.test($('#f-grade').value); $('#ip-field').hidden = currentRole() !== 'student' || $('#f-grade').value !== '一般'; };
     $('#f-grade').onchange = syncVisit; syncVisit();
     $('#user-dialog').showModal();
   }
@@ -219,6 +224,7 @@
     $('#class-field').hidden = role !== 'student';
     $('#school-field').hidden = role !== 'student';
     $('#visit-field').hidden = role !== 'student' || !/^高[123]$/.test(($('#f-grade') || {}).value || '');
+    $('#ip-field').hidden = role !== 'student' || (($('#f-grade') || {}).value || '') !== '一般';
     const isOwner = role === 'owner';
     $('#rooms-field').hidden = role !== 'teacher';
     const rbox = $('#f-rooms'); rbox.textContent = '';
@@ -265,6 +271,10 @@
       body.birthdayPublic = $('#f-bpublic').checked;
       body.classDays = [...document.querySelectorAll('#f-cdays input:checked')].map(cb => Number(cb.value));
       body.school = $('#f-school').value || null;
+      if (body.grade === '一般') {
+        const ws = [[$('#f-ip1s').value, $('#f-ip1e').value], [$('#f-ip2s').value, $('#f-ip2e').value]].filter(([a, b]) => a || b).map(([start, end]) => ({ start, end }));
+        body.ipRule = { days: [...document.querySelectorAll('#f-ipdays input:checked')].map(cb => Number(cb.value)), windows: ws };
+      }
       if (/^高[123]$/.test(body.grade || '')) {
         const days = [...document.querySelectorAll('#f-vdays input:checked')].map(cb => Number(cb.value));
         const t = $('#f-vtime').value;

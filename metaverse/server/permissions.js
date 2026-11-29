@@ -56,6 +56,8 @@ function canEnterRoom(user, room) {
     if (user.role !== 'student') return true;
     // 大人（大人英会話）は、スピーキング・ライティング教室（class1）だけ
     if (user.grade === '大人') return room.id === 'class1';
+    // 一般（大学生・社会人）は、高校生自習室（class3）だけ
+    if (user.grade === '一般') return room.id === 'class3';
     // 小学生は小学生自習室（class2）だけ。小学生自習室は小学生だけ
     if (/^小[1-6]$/.test(user.grade || '')) return room.id === 'class2';
     if (room.id === 'class2') return false;

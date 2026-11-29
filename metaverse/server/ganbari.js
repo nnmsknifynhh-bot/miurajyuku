@@ -14,10 +14,12 @@ const { isHoliday } = require('./holidays');
 
 const TZ = 'Asia/Tokyo';
 // 「大人」＝大人英会話の生徒（スピーキング・ライティング教室だけ。ポイント・🔥・クエストは高校生と同じ数え方。学年は上がらない）
-const GRADES = ['小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人'];
+// 「一般」＝大学生・社会人（資格・就活の自習）。高校生自習室で自習。ポイントの曜日・時間帯は一人ずつ。🔥・メダルは高校生と同じ。学年は上がらない
+const GRADES = ['小1', '小2', '小3', '小4', '小5', '小6', '中1', '中2', '中3', '高1', '高2', '高3', '大人', '一般'];
+const GENERAL = '一般';
 const ADULT = '大人';
 const isAdult = (grade) => grade === ADULT;
-const NEXT_GRADE = Object.fromEntries(GRADES.filter(g => g !== ADULT).map((g, i, a) => [g, a[i + 1] || '卒業']));
+const NEXT_GRADE = Object.fromEntries(GRADES.filter(g => g !== ADULT && g !== GENERAL).map((g, i, a) => [g, a[i + 1] || '卒業']));
 const STAGE_NAMES = ['芽', '若葉', '若木', '大きな木', '花', '実り'];
 
 db.exec(`
@@ -115,14 +117,14 @@ const weekdayOf = (day) => new Date(day + 'T00:00:00Z').getUTCDay();
 
 // ───────── 設定 ─────────
 const HS_GRADES = ['高1', '高2', '高3'];
-const isHS = (grade) => HS_GRADES.includes(grade) || grade === '大人'; // 大人も高校生と同じ（週の🔥・メダル）
+const isHS = (grade) => HS_GRADES.includes(grade) || grade === '大人' || grade === GENERAL; // 大人・一般も高校生と同じ（週の🔥・メダル）
 const HS_TREE = { name: '高校生の木', grades: HS_GRADES };
 const ES_GRADES = ['小1', '小2', '小3', '小4', '小5', '小6'];
 const isES = (grade) => ES_GRADES.includes(grade);
 // 数え方のグループ：'hs'＝高校生、'es'＝小学生、null＝中学生
 // 数え方のグループ：'hs3'＝高3（「高3は別」にしたときだけ別の数え方）、'hs'＝高1・高2（と高3）、'es'＝小学生、null＝中学生
 // 'ad'＝大人（大人英会話。ポイントになる時間は別。🔥・メダルは高校生と同じ）
-const groupOf = (grade) => grade === '大人' ? 'ad' : grade === '高3' ? 'hs3' : HS_GRADES.includes(grade) ? 'hs' : ES_GRADES.includes(grade) ? 'es' : null;
+const groupOf = (grade) => grade === '大人' ? 'ad' : grade === GENERAL ? 'ip' : grade === '高3' ? 'hs3' : HS_GRADES.includes(grade) ? 'hs' : ES_GRADES.includes(grade) ? 'es' : null;
 // そのグループの数え方の設定（高3は「別にする」がオフなら高校生と同じ）
 const rulesSrc = (c, group) => group === 'ad' ? c.ad : group === 'hs3' ? (c.hs3 && c.hs3.separate ? c.hs3 : c.hs) : group === 'hs' ? c.hs : group === 'es' ? c.es : c;
 const ES_TREE = { name: '小学生の木', grades: ES_GRADES };
@@ -245,6 +247,36 @@ function getConfig() {
 // group：'hs'＝高校生（高校生自習室の数え方）、'es'＝小学生（小学生自習室の数え方）、それ以外＝中学生
 function ruleFor(day, c = getConfig(), group = null) {
   return ruleOf(day, rulesSrc(c, group), c);
+}
+// 「一般」：その人の曜日・時間帯（決めていなければ、ポイントの時間なし。自習時間と🔥は数える）
+const IP_CAP = 600;
+function ipRuleOf(userId) {
+  const u = db.prepare('SELECT ip_rule FROM users WHERE id = ?').get(userId);
+  try { const v = u && u.ip_rule ? JSON.parse(u.ip_rule) : null; return v && Array.isArray(v.days) && Array.isArray(v.windows) ? v : null; } catch (e) { return null; }
+}
+function ipRuleFor(userId, day) {
+  const v = ipRuleOf(userId), wd = weekdayOf(day);
+  if (!v) return { weekday: WEEKDAYS[wd], on: false, windows: [], cap: 0 };
+  return { weekday: WEEKDAYS[wd], on: v.days.includes(wd), windows: v.windows.map(w => ({ ...w })), cap: v.cap || IP_CAP };
+}
+// 生徒ごとの数え方（一般はその人の設定、ほかは学年のグループの設定）
+function ruleForUser(userId, grade, day, c = getConfig()) {
+  const g = groupOf(grade);
+  return g === 'ip' ? ipRuleFor(userId, day) : ruleFor(day, c, g);
+}
+/** 一般の曜日・時間帯の入力をたしかめる。空なら null（設定なし）。まちがいは { error } */
+function normIpRule(p) {
+  if (p == null || p === '') return { v: null };
+  const days = Array.isArray(p.days) ? [...new Set(p.days.map(Number))].sort() : [];
+  if (!days.every(d => Number.isInteger(d) && d >= 0 && d <= 6)) return { error: '曜日が正しくありません' };
+  const ws = (Array.isArray(p.windows) ? p.windows : []).filter(w => w && (w.start || w.end));
+  if (!days.length && !ws.length) return { v: null };
+  if (!days.length) return { error: 'ポイントがつく曜日をえらんでください' };
+  if (!ws.length) return { error: 'ポイントがつく時間帯を入れてください' };
+  if (ws.length > 2) return { error: '時間帯は2つまでです' };
+  const err = checkWindows(ws[0].start, ws[0].end, ws[1] ? ws[1].start : null, ws[1] ? ws[1].end : null, 'ポイント');
+  if (err) return { error: err };
+  return { v: { days, windows: ws.map(w => ({ start: w.start, end: w.end })), cap: IP_CAP } };
 }
 // 祝日・長い休み（夏休みなど）は、土曜日と同じ数え方にできる（中・高・小それぞれオン/オフ）
 function vacationOf(day, root) { return (root.vacations || []).find(v => day >= v.start && day <= v.end) || null; }
@@ -582,7 +614,7 @@ function tick(online, opt = {}) {
       if (p.user.role !== 'student' || p.user.trial_until || !SM.isStudyRoom(p.room) || p.away) continue; // 体験中の子は記録しない
       if (c.requireSeat && !p.seat) continue;
       if (c.requireCamera && opt.photosOn && !p.studyCam) continue;
-      const r = rules[groupOf(p.user.grade) || 'jh'];
+      const r = groupOf(p.user.grade) === 'ip' ? ipRuleFor(p.id, t.day) : rules[groupOf(p.user.grade) || 'jh'];
       const point = open(r) && dayCounted(p.id, t.day) < r.cap;
       up.run(p.id, t.day, point ? 1 : 0);
       added.counted.push(p.id);
@@ -608,7 +640,7 @@ function creditGap(userId, fromMs, toMs, maxMin = 5) {
   const group = u ? groupOf(u.grade) : null;
   for (let i = 1; i <= n; i++) {
     const t = jst(new Date(fromMs + i * 60_000));
-    const r = ruleFor(t.day, c, group);
+    const r = group === 'ip' ? ipRuleFor(userId, t.day) : ruleFor(t.day, c, group);
     const point = r.on && r.windows.some(w => t.hm >= w.start && t.hm < w.end) && dayCounted(userId, t.day) < r.cap;
     up.run(userId, t.day, point ? 1 : 0); // 勉強時間（全部）はいつも足す
     if (point) added++;
@@ -1135,7 +1167,7 @@ module.exports = {
   streakMinFor,
   ruleFor, WEEKDAYS, groupOf, rulesSrc, isES, ES_GRADES, esBoughtThisMonth, esPrice,
   SLOTS, EVENTS, currentEvent, dressupOpen, dressupInfo,
-  GRADES, NEXT_GRADE, ADULT, isAdult, STAGE_NAMES, SHOP, jst, addDays, getConfig, setConfig, termOf, allTerms, dayTotal, dayAll, allBetween, minutesBetween, daysBetween, setManual, setAdjust, tick,
+  GRADES, NEXT_GRADE, ADULT, isAdult, GENERAL, ipRuleOf, ipRuleFor, ruleForUser, normIpRule, STAGE_NAMES, SHOP, jst, addDays, getConfig, setConfig, termOf, allTerms, dayTotal, dayAll, allBetween, minutesBetween, daysBetween, setManual, setAdjust, tick,
   streak, points, owned, getEquip, buy, equip, shopFor, setGoal, goalOf, listGoals, reviewGoal, forest, studentSummary, studyDetail, newYear,
   createReport, reportData,
 };
