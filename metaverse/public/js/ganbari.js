@@ -27,11 +27,11 @@
         + (me.hs ? `・今週 ${hm(me.hs.week.minutes)}${me.hs.week.medal ? ' ' + me.hs.week.medal.icon : ''}（${me.hs.medals.map(m => `${m.icon}${m.minutes / 60}時間+${m.points}pt`).join(' ')}）` : '')
         + (me.hs && me.hs.title ? `\n🎓 称号：${me.hs.title.name || 'まだなし'}（合計${me.hs.title.hours}時間）` + (me.hs.title.next ? `・あと${me.hs.title.next.hoursLeft}時間で「${me.hs.title.next.name}」` : '・最高の称号です！') : '') + (me.rules.today && !me.rules.today.on ? `・今日（${me.rules.today.weekday}曜）は自習時間を数えない日です` : '');
       document.querySelectorAll('#shop-tabs button').forEach(b => b.classList.toggle('on', b.dataset.slot === g.shopSlot));
-      // 着せかえ期間の外は、見る・買う・着ることができない
+      // 着せかえ期間の外は、交換とつけかえができない（つけているものは、そのまま見える）
       const open = me.dressup.open;
       const closed = $('#shop-closed');
       closed.hidden = open;
-      if (!open) closed.textContent = '🔒 今は着せかえ期間ではありません。' + (me.dressup.next ? `次は ${fmt(me.dressup.next.start)}〜${fmt(me.dressup.next.end)}${me.dressup.next.name ? '（' + me.dressup.next.name + '）' : ''} です。` : 'ポイントはそのままたまります。');
+      if (!open) closed.textContent = '🔒 今はアイテムと交換・つけかえできる期間ではありません（つけているアイテムは、そのまま見えるよ）。' + (me.dressup.next ? `次は ${fmt(me.dressup.next.start)}〜${fmt(me.dressup.next.end)}${me.dressup.next.name ? '（' + me.dressup.next.name + '）' : ''} です。` : 'ポイントはそのままたまります。');
       else if (me.dressup.now) { closed.hidden = false; closed.textContent = `✨ 着せかえ期間中（〜${fmt(me.dressup.now.end)}まで）`; }
       // 🎒 小学生：1か月に1回まで交換できる
       if (me.esShop) { closed.hidden = false; closed.textContent = (open ? closed.textContent + '　' : '') + (me.esShop.boughtThisMonth ? '🎒 今月はもう交換したよ。来月またね！' : '🎒 小学生は1か月に1回、アイテムと交換できるよ'); }

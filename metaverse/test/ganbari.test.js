@@ -269,7 +269,7 @@ test('着せかえ：6種類（帽子・洋服・眼鏡・杖や剣・ペット�
   assert.equal(e.costume, 'bear'); assert.equal(e.hand, '🪄'); assert.equal(e.clothes, 'tuxedo');
 });
 
-test('着せかえ期間：管理画面で決めた期間だけ、買える・着られる・見える', async () => {
+test('着せかえ期間：管理画面で決めた期間だけ、買える・つけかえられる。つけたアイテムは期間の外もそのまま見える', async () => {
   const t2 = C().terms[1];
   const start = G.addDays(t2, 10), end = G.addDays(t2, 20);
   assert.match(G.setConfig({ dressup: { mode: 'periods', periods: [] } }), /1つ以上/);
@@ -279,8 +279,8 @@ test('着せかえ期間：管理画面で決めた期間だけ、買える・�
   assert.equal(G.dressupOpen(before), false);
   assert.equal(G.dressupOpen(during), true);
   assert.equal(G.dressupOpen(after), false);
-  assert.equal(G.getEquip(U.b1.id, { date: before }).costume, null, '期間外は見えない');
-  assert.equal(G.getEquip(U.b1.id, { date: before }).hidden, true);
+  assert.equal(G.getEquip(U.b1.id, { date: before }).costume, 'bear', '期間外も、つけたまま見える');
+  assert.equal(G.getEquip(U.b1.id, { date: after }).costume, 'bear', '期間が終わっても見える');
   assert.equal(G.getEquip(U.b1.id, { date: during }).costume, 'bear', '期間中は見える');
   assert.equal(G.getEquip(U.b1.id, { date: before, ignorePeriod: true }).ids.costume, 'k_bear', '持っているものは消えない');
   assert.match(G.buy(U.b1.id, 'cap', after), /着せかえ期間ではありません/);
@@ -289,7 +289,7 @@ test('着せかえ期間：管理画面で決めた期間だけ、買える・�
   db.prepare("INSERT INTO shop_owned (user_id, item, year_start, price, bought_at) VALUES (?, 'bday_cake', ?, 0, '')").run(U.b1.id, C().yearStart);
   assert.equal(G.equip(U.b1.id, 'head', 'bday_cake', after), null);
   assert.equal(G.getEquip(U.b1.id, { date: after }).head, '🎂', '特別なアイテムは期間外でも見える');
-  assert.equal(G.getEquip(U.b1.id, { date: after }).costume, null, 'ふつうのアイテムは期間外は見えない');
+  assert.equal(G.getEquip(U.b1.id, { date: after }).costume, 'bear', 'ふつうのアイテムも期間外につけたまま見える');
   assert.equal(G.equip(U.b1.id, 'head', null, after), null, '特別なアイテムははずせる');
   G.setConfig({ dressup: { mode: 'always', periods: [] } });
 });

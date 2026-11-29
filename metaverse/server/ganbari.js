@@ -820,18 +820,17 @@ function owned(userId) {
 }
 const EMPTY_EQUIP = () => Object.fromEntries(SLOTS.map(sl => [sl, null]));
 // 表示用：絵文字（帽子・眼鏡・手・ペット）と、形の名前（洋服・着ぐるみ）
-// opts.ignorePeriod: 期間外でも、持ち主の確認用に中身を返す
+// 着せかえ期間の外でも、つけているアイテムはそのまま見える（期間の外にできないのは、交換とつけかえだけ）
+// opts.ignorePeriod: 以前の呼び方の名残（いまはいつも中身を返す）
 function getEquip(userId, opts = {}) {
-  const c = getConfig();
   const r = db.prepare('SELECT * FROM avatar_equip WHERE user_id = ?').get(userId);
   const ids = r ? Object.fromEntries(SLOTS.map(sl => [sl, r[sl] || null])) : EMPTY_EQUIP(); // 新年度になっても、つけたまま
-  const visible = opts.ignorePeriod || dressupOpen(opts.date, c);
   const out = EMPTY_EQUIP();
   for (const sl of SLOTS) {
     const it = ids[sl] && itemById(ids[sl]);
-    if (it && (visible || it.special)) out[sl] = it.style || it.emoji;
+    if (it) out[sl] = it.style || it.emoji;
   }
-  return { ...out, ids, hidden: !visible };
+  return { ...out, ids, hidden: false };
 }
 function buy(userId, itemId, date = new Date()) {
   const item = itemById(itemId);
