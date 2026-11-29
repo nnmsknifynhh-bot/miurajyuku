@@ -533,6 +533,7 @@ function attach(httpServer) {
     p.asa = user.role === 'student' && !user.trial_until ? fun.morningDone(p.id) : false;
     { const g = user.role === 'student' ? startphoto.goalOf(p.id) : null; p.goalDone = !!(g && ganbari.dayAll(p.id, ganbari.jst().day) >= g); }
     if (user.role === 'student' && myseat.checkKeep(p.id)) setTimeout(() => { socket.emit('myseat-lost'); broadcastMySeats(); }, 500); // 🔥がとぎれていたらVIP席を返す
+    else if (user.role === 'student') setTimeout(() => { if (online.get(p.id) === p) freeMySeat(p); }, 300); // 👑 VIP席にほかの子がすわっていたら、となりの空席へ移ってもらう
     p.bloom = user.role === 'student' && !user.trial_until ? fun.bloomOf(p.id) : false;
     refreshHS(p, false);
     p.room = roomIdAt(p.x, p.y);
@@ -624,6 +625,8 @@ function attach(httpServer) {
       if (seatRoom !== p.room) return ack({ ok: false, error: '先に部屋に入ってください' });
       const id = SM.seatId(sx, sy);
       for (const o of online.values()) if (o !== p && o.seat === id) return ack({ ok: false, error: 'その席はほかの人が使っています' });
+      // 👑 VIP席：その子が来ているあいだは、ほかの人はすわれない（いないときは、だれでもすわれる）
+      { const vo = vipOwnerOf(id); if (vo && vo.id !== p.id && online.has(vo.id) && !isStaff(p)) return ack({ ok: false, error: `👑 ここは${p.user.role === 'parent' || p.user.trial_until ? 'ほかの子' : vo.name + 'さん'}のVIP席です（いま来ています）。ほかの席にすわってね` }); }
       // ロビーのソファは保護者の席
       if (SM.tileAt(sx, sy) === 'O' && p.user.role === 'student') return ack({ ok: false, error: 'ソファは保護者の方の席です' });
       // テストのブースは、先生に呼ばれた生徒だけ
@@ -1495,6 +1498,35 @@ function mySeatsFor(viewer) {
   });
 }
 function blackboardChanged(board) { if (io) io.emit('blackboard', { board }); }
+// 👑 その席がだれかのVIP席なら { id, name }
+function vipOwnerOf(seatId) { const s = myseat.list().find(x => x.seat === seatId); return s ? { id: s.id, name: s.name } : null; }
+// 👑 VIP席の子が来たとき：ほかの子がすわっていたら、同じ部屋のいちばん近い空席へ移ってもらう（自習時間・🌱はとぎれない）
+function freeMySeat(owner) {
+  const ms = myseat.statusOf(owner.id);
+  if (!ms || !ms.seat) return;
+  const sitter = [...online.values()].find(o => o !== owner && o.seat === ms.seat);
+  if (!sitter) return;
+  const [sx, sy] = ms.seat.split(',').map(Number), z = SM.zoneAt(sx, sy);
+  const taken = new Set([...online.values()].filter(o => o.seat).map(o => o.seat));
+  const blocked = new Set(myseat.list().filter(s => s.id !== sitter.id && online.has(s.id)).map(s => s.seat)); // 来ている子のVIP席はさける
+  let best = null, bd = Infinity;
+  if (z) for (let y = z.y1; y <= z.y2; y++) for (let x = z.x1; x <= z.x2; x++) {
+    if (SM.tileAt(x, y) !== 'c') continue;
+    const id = SM.seatId(x, y);
+    if (taken.has(id) || blocked.has(id) || SM.isBoothSeat(id)) continue;
+    const d = Math.hypot(x - sx, y - sy); if (d < bd) { bd = d; best = { x, y, id }; }
+  }
+  const who = sitter.user.role === 'parent' || sitter.user.trial_until ? 'ほかの子' : owner.user.display_name + 'さん';
+  const msg = `👑 ここは${who}のVIP席なので、${best ? 'となりの空いている席に移ったよ。自習時間はそのまま続くよ' : '席をゆずってね（空いている席がありません）'}`;
+  if (!best) { sitter.seat = null; io.emit('user-updated', { id: sitter.id, seat: null }); sitter.socket.emit('seat-moved', { seat: null, msg }); return; }
+  const c = SM.tileCenter(best.x, best.y);
+  Object.assign(sitter, { seat: best.id, x: c.x, y: c.y, dir: SM.seatFacing(best.x, best.y), moving: false });
+  if (sitter.sitSeat === ms.seat) sitter.sitSeat = best.id; // 🌱 はとぎれない
+  if (kidLastSeat.has(sitter.id)) kidLastSeat.set(sitter.id, { seat: best.id, at: kidLastSeat.get(sitter.id).at });
+  const d = { id: sitter.id, seat: best.id, x: c.x, y: c.y, dir: sitter.dir, moving: false };
+  io.emit('user-updated', d);
+  sitter.socket.emit('seat-moved', { ...d, msg });
+}
 function broadcastMySeats() { for (const o of online.values()) o.socket.emit('myseats', mySeatsFor(o)); }
 function refreshMoms() { if (io) io.emit('moms-updated', parents.momsTree()); }
 

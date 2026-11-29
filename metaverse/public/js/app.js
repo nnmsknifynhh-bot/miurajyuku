@@ -272,6 +272,14 @@
     // ── 保護者 ──
     socket.on('visit-over', ({ message }) => showVisitOver(message));
     socket.on('myseats', (list) => { state.mySeats = list || []; });
+    // 👑 VIP席の子が来たので、となりの空席へ移った
+    socket.on('seat-moved', (d) => {
+      state.path = []; state.pathSeat = null;
+      if (d.seat) { Object.assign(state.me, { x: d.x, y: d.y, dir: d.dir, seat: d.seat, moving: false }); state.lastSentKey = Math.round(d.x) + ',' + Math.round(d.y) + ',' + d.dir + ',false'; }
+      else state.me.seat = null;
+      if (d.msg) toast(d.msg, 7000);
+      updateAll();
+    });
     // 入室してきた子への「ようこそ」リアクション（小学生自習室・高校生自習室）
     socket.on('welcome-chance', (d) => showWelcomeCard(`${d.room === 'es' ? '🎒' : '☕'} ${d.name}さんが来たよ！ あいさつを送ろう`, d.kinds, (kind) => sendWelcomeTo('welcome', d.id, kind)));
     socket.on('welcome-got', (d) => {
@@ -2090,11 +2098,11 @@
   $('#menu-myseat').onclick = openMySeat;
   $('#myseat-close').onclick = () => $('#myseat-dialog').close();
   // 入ったとき：VIP席が空いていれば、そこへ案内する
-  function goMySeat() {
+  function goMySeat(retry = 0) {
     const m = myMySeat(), me = state.me;
     if (!m || !me || me.seat || state.path.length || document.querySelector('dialog[open]')) return;
     const [x, y] = m.seat.split(',').map(Number);
-    if (occupiedSeats().has(m.seat)) return toast('👑 VIP席は、いまほかの子が使っています。ほかの席にすわってね', 5000);
+    if (occupiedSeats().has(m.seat)) { if (retry < 2) { setTimeout(() => goMySeat(retry + 1), 1200); return; } return toast('👑 VIP席は、いまほかの子が使っています。ほかの席にすわってね', 5000); } // すわっていた子が移るのを少し待つ
     if (walkTo(x, y, true, true)) toast('👑 VIP席へ案内します', 3000);
   }
   $('#family-invite').onclick = () => { $('#family-dialog').close(); openInvite(); };
@@ -2369,17 +2377,43 @@
     ctx.restore();
   }
 
-  // 👑 VIP席：机に金色の名前プレート。本人がすわっているときは、席がほんのり光る
+  // 👑 VIP席：机に金色の名前プレート。本人がすわると、金色の光がパッと広がり、すわっているあいだは光と星がきらきらまわる
+  const vipSitAt = new Map(); // seat -> すわった時刻（光が広がる演出用）
   function drawMySeatPlates(time) {
     for (const s of state.mySeats || []) {
       const [sx, sy] = s.seat.split(',').map(Number);
       const deskY = SM.seatFacing(sx, sy) === 'up' ? sy - 1 : sy + 1;
       const owner = s.id === state.me.id ? state.me : state.others.get(s.id);
+      const cx = (sx + 0.5) * T, cy = (sy + 0.5) * T;
       if (owner && owner.seat === s.seat) {
-        const g = ctx.createRadialGradient((sx + 0.5) * T, (sy + 0.5) * T, 2, (sx + 0.5) * T, (sy + 0.5) * T, T * 1.1);
-        g.addColorStop(0, `rgba(255,214,90,${0.38 + Math.sin(time / 500) * 0.08})`); g.addColorStop(1, 'rgba(255,214,90,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc((sx + 0.5) * T, (sy + 0.5) * T, T * 1.1, 0, Math.PI * 2); ctx.fill();
-      }
+        if (!vipSitAt.has(s.seat)) { vipSitAt.set(s.seat, time); if (owner === state.me) toast('👑 VIP席にすわったよ！', 2500); }
+        const since = time - vipSitAt.get(s.seat);
+        ctx.save();
+        // ① すわった瞬間：金色の輪と光の線が広がる（1.6秒）
+        if (since < 1600) {
+          const k = since / 1600, r = T * (0.6 + k * 2.4);
+          ctx.globalAlpha = 1 - k;
+          ctx.strokeStyle = '#ffd65a'; ctx.lineWidth = 4 * (1 - k) + 1;
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,240,180,.9)'; ctx.lineWidth = 2;
+          for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + k; ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r * 0.45, cy + Math.sin(a) * r * 0.45); ctx.lineTo(cx + Math.cos(a) * r * 0.85, cy + Math.sin(a) * r * 0.85); ctx.stroke(); }
+          ctx.globalAlpha = 1;
+        }
+        // ② すわっているあいだ：やわらかい金色の光（ゆっくり明るさがかわる）
+        const pulse = 0.6 + Math.sin(time / 450) * 0.15;
+        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, T * 1.6);
+        g.addColorStop(0, `rgba(255,220,100,${pulse})`); g.addColorStop(0.6, `rgba(255,200,60,${pulse * 0.35})`); g.addColorStop(1, 'rgba(255,214,90,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, T * 1.6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(255,205,70,${0.45 + Math.sin(time / 450) * 0.2})`; ctx.lineWidth = 2; // 金色の輪
+        ctx.beginPath(); ctx.ellipse(cx, cy + 8, T * 0.85, T * 0.38, 0, 0, Math.PI * 2); ctx.stroke();
+        // ③ まわりを3つの星がゆっくりまわって、きらっと光る
+        ctx.fillStyle = '#000'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        for (let i = 0; i < 3; i++) {
+          const a = time / 1400 + i * Math.PI * 2 / 3, tw = 0.55 + 0.45 * Math.sin(time / 230 + i * 2);
+          ctx.globalAlpha = tw; ctx.fillText('✨', cx + Math.cos(a) * T * 0.95, cy - 6 + Math.sin(a) * T * 0.5);
+        }
+        ctx.restore();
+      } else vipSitAt.delete(s.seat);
       const label = s.name ? '⭐' + (s.name.length > 4 ? s.name.slice(0, 4) : s.name) : '⭐';
       ctx.font = 'bold 8px sans-serif';
       const w = Math.max(14, ctx.measureText(label).width + 6), px = (sx + 0.5) * T, py = deskY < sy ? (sy + 1) * T + 3 : (deskY + 0.5) * T - 9; // いつも本人の足もと側に（名札や頭にかくれないように）

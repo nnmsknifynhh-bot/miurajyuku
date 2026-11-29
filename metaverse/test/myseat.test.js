@@ -76,3 +76,30 @@ test('小学生のマイ席は小学生自習室、高校生は高校生自習�
   assert.equal(M.statusOf(hs.data.user.id).need, 4);
   assert.equal(M.statusOf(hs.data.user.id).unit, '週');
 });
+
+test('👑 VIP席の子が来たら、すわっていた子はとなりの空席へ移る。来ているあいだは、ほかの子はすわれない', async () => {
+  const SM = require('../public/shared/map.js'), T = SM.TILE, sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const mk = async (k) => { const r = await http('POST', '/api/admin/users', { role: 'student', loginId: k, displayName: k, grade: '中2', password: 'password123' }, owner); return { id: r.data.user.id, cookie: (await http('POST', '/api/login', { loginId: k, password: 'password123' })).cookie }; };
+  const vip = await mk('vipk'), other = await mk('othk');
+  days30(vip.id, 30);
+  const seat = M.seatsOf('study')[5];
+  assert.equal((await http('POST', '/api/me/myseat', { seat }, vip.cookie)).status, 200);
+  const [tx, ty] = seat.split(',').map(Number);
+  const o = await connect(other.cookie); const ev = []; o.s.onAny((e, d) => ev.push({ e, d }));
+  const me = { x: o.init.me.x, y: o.init.me.y };
+  const walk = async (gx, gy) => { const path = SM.findPath(Math.floor(me.x / T), Math.floor(me.y / T), gx, gy); for (const st of path) { const p = SM.tileCenter(st.x, st.y); o.s.emit('move', { x: p.x, y: p.y, dir: 'up' }); await sleep(25); me.x = p.x; me.y = p.y; } await sleep(100); };
+  const sit = (id) => new Promise(r => o.s.emit('sit', id, r));
+  await walk(tx, ty);
+  let r = await sit(seat); assert.ok(r.ok, 'いないときは、ほかの子もすわれる：' + (r.error || ''));
+  const v = await connect(vip.cookie);
+  await sleep(700);
+  const mv = ev.find(x => x.e === 'seat-moved');
+  assert.ok(mv, '移ってもらう'); assert.notEqual(mv.d.seat, seat); assert.match(mv.d.msg, /vipkさんのVIP席/);
+  const [nx, ny] = mv.d.seat.split(',').map(Number); assert.ok(Math.hypot(nx - tx, ny - ty) < 4, 'となりの近い席');
+  me.x = mv.d.x; me.y = mv.d.y;
+  o.s.emit('stand'); await walk(tx, ty);
+  r = await sit(seat); assert.equal(r.ok, false); assert.match(r.error, /VIP席です（いま来ています）/);
+  v.s.disconnect(); await sleep(400);
+  r = await sit(seat); assert.ok(r.ok, 'VIP席の子が帰ったら、またすわれる：' + (r.error || ''));
+  o.s.disconnect();
+});
