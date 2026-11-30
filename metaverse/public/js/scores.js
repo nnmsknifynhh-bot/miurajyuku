@@ -97,11 +97,12 @@
       }
       if (!recs.length) { box.append(el('p', 'muted', data.canEdit ? 'まだありません。上のボタンから入れてね。' : 'まだ入っていません。')); return; }
       // グラフ
-      const real = tab === 'moshi' ? recs.filter(r => !r.past) : recs;
+      // 模試のグラフ：本番も過去問も、いっしょに入れる（「過去問も表示する」のチェックに関係なく）
+      const allMoshi = tab === 'moshi' ? data.records.filter(r => r.kind === 'moshi') : [];
       const g = tab === 'moshi'
-        ? chart(real.map(r => ({ label: (r.takenOn || '').slice(5).replace('-', '/') || r.title.slice(0, 4), group: r.grade, v: r.totalDev })), { label: '模試の偏差値', min: 30, max: 75 })
+        ? chart(allMoshi.map(r => ({ label: ((r.takenOn || '').slice(5).replace('-', '/') || r.title.slice(0, 4)), group: r.grade, v: r.totalDev })), { label: '模試の偏差値', min: 30, max: 75 })
         : chart(recs.map(r => ({ label: SHORT[r.term] || r.term, group: r.grade, v: tab === 'naishin' ? (!isJH(r.grade) ? r.sum.average : r.sum.total) : (r.sum.total5 ?? r.sum.total) })), { label: tab === 'naishin' ? '内申の合計' : '定期テスト（5教科）の合計' });
-      if (g) { const w = el('div', 'sr-chart-wrap'); w.append(el('b', null, tab === 'moshi' ? '📈 偏差値（合計）の変化（本番の模試）' : tab === 'naishin' ? '📈 内申の変化' : '📈 5教科の合計点の変化')); w.append(g); box.append(w); }
+      if (g) { const w = el('div', 'sr-chart-wrap'); w.append(el('b', null, tab === 'moshi' ? '📈 偏差値（合計）の変化（本番・過去問）' : tab === 'naishin' ? '📈 内申の変化' : '📈 5教科の合計点の変化')); w.append(g); box.append(w); }
       // 新しいものが上
       const prevOf = (r) => { const i = recs.indexOf(r); for (let k = i - 1; k >= 0; k--) if (recs[k].kind === r.kind && (r.kind !== 'moshi' || recs[k].past === r.past)) return recs[k]; return null; };
       for (const r of [...recs].reverse()) box.append(card(r, prevOf(r)));
