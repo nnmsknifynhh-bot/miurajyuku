@@ -1,7 +1,7 @@
 import type { AppData } from './types';
 import { CATEGORY_LABEL } from './ledger';
 import { collected, outstanding } from './fees';
-import { allRiders, dayTitle, riderFare, ROLE_LABEL } from './day';
+import { actLabel, allRiders, dayTitle, riderFare, ROLE_LABEL } from './day';
 import { CATEGORY } from './expense';
 
 const esc = (v: unknown) => {
@@ -47,13 +47,13 @@ export function feesCsv(d: AppData): string {
 }
 
 export function transportCsv(d: AppData): string {
-  const rows: unknown[][] = [['日付', '活動', '高速利用', '車', '氏名', '分類', '集金額', '集金済み', '集金日']];
-  for (const day of [...d.days].sort((a, b) => a.date.localeCompare(b.date))) {
-    for (const { car, r } of allRiders(day)) {
-      const f = riderFare(d.settings, day, r);
-      rows.push([day.date, dayTitle(day), day.usesHighway === null ? '要確認' : day.usesHighway ? 'あり' : 'なし', car.name, r.name, ROLE_LABEL[r.role], f ?? '要確認', r.txId ? '済' : '', txDate(d, r.txId)]);
-    }
-  }
+  const rows: unknown[][] = [['日付', '活動（チーム）', '高速利用', '車', '氏名', '分類', '集金額', '集金済み', '集金日']];
+  for (const day of [...d.days].sort((a, b) => a.date.localeCompare(b.date)))
+    for (const act of day.activities)
+      for (const { car, r } of allRiders(act)) {
+        const f = riderFare(d.settings, act, r);
+        rows.push([day.date, actLabel(act), act.usesHighway === null ? '要確認' : act.usesHighway ? 'あり' : 'なし', car.name, r.name, ROLE_LABEL[r.role], f ?? '要確認', r.txId ? '済' : '', txDate(d, r.txId)]);
+      }
   return toCsv(rows);
 }
 

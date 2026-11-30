@@ -70,11 +70,12 @@ export function voidTx(d: AppData, id: string, reason: string) {
 
 export function unlinkTx(d: AppData, id: string) {
   for (const b of d.bills) b.collections = b.collections.filter((c) => c.txId !== id);
-  for (const day of d.days) {
-    for (const c of day.cars) for (const r of c.riders) if (r.txId === id) delete r.txId;
-    for (const p of day.driverPay.payments) if (p.txId === id) delete p.txId;
-    for (const du of day.duties) if (du.handedTxId === id) delete du.handedTxId;
-  }
+  for (const day of d.days)
+    for (const a of day.activities) {
+      for (const c of a.cars) for (const r of c.riders) if (r.txId === id) delete r.txId;
+      for (const p of a.driverPay.payments) if (p.txId === id) delete p.txId;
+      for (const du of a.duties) if (du.handedTxId === id) delete du.handedTxId;
+    }
   for (const e of d.expenses) if (e.settleTxId === id) delete e.settleTxId;
   d.prepSettlements = d.prepSettlements.filter((p) => p.txId !== id);
 }

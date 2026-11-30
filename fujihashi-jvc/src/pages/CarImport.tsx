@@ -2,21 +2,22 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, TopBar, go } from '../components/ui';
 import { parseCarSplit } from '../lib/carParser';
-import { carsFromParsed, duplicateIssues, ROLE_LABEL, syncDriverPayments } from '../lib/day';
+import { actLabel, carsFromParsed, duplicateIssues, ROLE_LABEL, syncDriverPayments } from '../lib/day';
 import { rosterPeople } from '../lib/roster';
 import { sampleCarText } from '../lib/sample';
 import { compact } from '../lib/carParser';
 import type { Car, Role } from '../lib/types';
 import { fmtDate, today, uid } from '../lib/util';
 
-export function CarImport(props: { dayId: string }) {
+export function CarImport(props: { dayId: string; actId: string }) {
   const { data: d, update, toast } = useStore();
   const day = d.days.find((x) => x.id === props.dayId);
+  const act = day?.activities.find((a) => a.id === props.actId);
   const [text, setText] = useState('');
   const [cars, setCars] = useState<Car[] | null>(null);
   const [issues, setIssues] = useState<string[]>([]);
   const [refCarId, setRefCarId] = useState<string | undefined>();
-  if (!day) return <TopBar title="会計ページが見つかりません" back="/days" />;
+  if (!day || !act) return <TopBar title="活動が見つかりません" back="/days" />;
   const people = rosterPeople(d);
 
   const load = (r: Parameters<typeof carsFromParsed>[0], extra: string[] = []) => {
@@ -34,8 +35,9 @@ export function CarImport(props: { dayId: string }) {
     if (cars!.some((c) => c.riders.some((r) => !r.name.trim()))) return toast({ text: '名前が空の人がいます', err: true });
     const ok = update((x) => {
       const dd = x.days.find((y) => y.id === day.id)!;
+      const aa = dd.activities.find((y) => y.id === act.id)!;
       // 集金済みの記録は引き継ぐ（同じ名前の人へ）。見つからない人は「以前の記録」に残す
-      const paid = dd.cars.flatMap((c) => c.riders.filter((r) => r.txId || r.amountOverride !== undefined));
+      const paid = aa.cars.flatMap((c) => c.riders.filter((r) => r.txId || r.amountOverride !== undefined));
       const next = structuredClone(cars!);
       const leftover = paid.filter((p) => {
         const hit = next.flatMap((c) => c.riders).find((r) => compact(r.name) === compact(p.name) && !r.txId);
@@ -47,20 +49,20 @@ export function CarImport(props: { dayId: string }) {
         return !!p.txId;
       });
       if (leftover.length) next.push({ id: uid('car_'), name: '以前の記録（配車から外れた人）', riders: leftover });
-      dd.cars = next;
-      if (refCarId) dd.driverPay.refCarId = refCarId;
-      else if (dd.driverPay.refCarId && !next.some((c) => c.id === dd.driverPay.refCarId)) dd.driverPay.refCarId = undefined;
-      dd.carSource = text;
-      for (const m of issues.filter((m) => !m.startsWith('重複'))) if (!dd.review.includes(m)) dd.review.push(m);
-      dd.history.push({ at: new Date().toISOString(), text: `配車表を取り込み（${next.length}台）` });
-      syncDriverPayments(dd);
+      aa.cars = next;
+      if (refCarId) aa.driverPay.refCarId = refCarId;
+      else if (aa.driverPay.refCarId && !next.some((c) => c.id === aa.driverPay.refCarId)) aa.driverPay.refCarId = undefined;
+      aa.carSource = text;
+      for (const m of issues.filter((m) => !m.startsWith('重複'))) if (!dd.review.includes(m)) dd.review.push(`${actLabel(aa)}: ${m}`);
+      dd.history.push({ at: new Date().toISOString(), text: `${actLabel(aa)} の配車表を取り込み（${next.length}台）` });
+      syncDriverPayments(aa);
     }, '配車を登録しました');
     if (ok) go(`/day/${day.id}`);
   };
 
   return (
     <>
-      <TopBar title={`配車表の取り込み ${fmtDate(day.date)}`} back={`/day/${day.id}`} />
+      <TopBar title={`配車 ${fmtDate(day.date)} ${actLabel(act)}`} back={`/day/${day.id}`} />
       <main>
         {!cars ? (
           <>
@@ -114,7 +116,7 @@ export function CarImport(props: { dayId: string }) {
                 </button>
               </div>
             ))}
-            {day.cars.length > 0 && <div className="alert warn">⚠️ 登録済みの配車を置き換えます。集金済みの記録は同じ名前の人に引き継ぎ、見つからない人は「以前の記録」として残します。</div>}
+            {act.cars.length > 0 && <div className="alert warn">⚠️ 登録済みの配車を置き換えます。集金済みの記録は同じ名前の人に引き継ぎ、見つからない人は「以前の記録」として残します。</div>}
             <div className="fab-row">
               <button className="btn" onClick={() => setCars(null)}>← 戻る</button>
               <button className="btn primary" onClick={save}>

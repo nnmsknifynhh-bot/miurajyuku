@@ -34,8 +34,8 @@ export function parseTable(input: string): string[][] {
   return rows.map((r) => r.map((x) => x.trim()));
 }
 
-export type ColRole = 'date' | 'activity' | 'venue' | 'duty' | 'ignore';
-export const COL_LABEL: Record<ColRole, string> = { date: '日付', activity: '活動名', venue: '会場', duty: '当番', ignore: '使わない' };
+export type ColRole = 'date' | 'team' | 'activity' | 'venue' | 'duty' | 'ignore';
+export const COL_LABEL: Record<ColRole, string> = { date: '日付', team: 'チーム', activity: '活動名', venue: '会場', duty: '当番', ignore: '使わない' };
 
 export interface Mapping { headerRow: number; cols: ColRole[] }
 
@@ -64,6 +64,7 @@ export function guessMapping(rows: string[][]): Mapping {
       const h = (r[j] ?? '').replace(/\s/g, '');
       if (/日付|月日|日にち|^日$/.test(h)) return 'date';
       if (/当番|担当|係/.test(h)) return 'duty';
+      if (/チーム|組|班|カテゴリ/.test(h)) return 'team';
       if (/会場|場所|体育館/.test(h)) return 'venue';
       if (/活動|内容|予定|行事|練習|試合|イベント/.test(h)) return 'activity';
       return 'ignore';
@@ -94,6 +95,7 @@ export function tableToItems(rows: string[][], map: Mapping, base = today()): Sc
     const dateRaw = get('date')[0] ?? '';
     const activity = get('activity').join(' ').trim();
     const venue = get('venue').join(' ').trim();
+    const team = normalizeText(get('team').join('').trim()).replace(/(チーム|組|班)$/, '').toUpperCase();
     const duties = get('duty').flatMap(splitNames);
     if (!activity && !venue && !duties.length && !dateRaw) return;
     const parsed = dateRaw ? parseDateCell(dateRaw, base) : lastDate;
@@ -102,7 +104,7 @@ export function tableToItems(rows: string[][], map: Mapping, base = today()): Sc
     if (parsed) lastDate = parsed;
     if (/^(休み|オフ|なし|休)$/.test(activity) && !duties.length) return;
     if (!activity) review.push('活動名が空です');
-    out.push({ date: parsed ?? '', activity: activity || '要確認', venue, duties, review });
+    out.push({ date: parsed ?? '', team, activity: activity || '要確認', venue, duties, review });
   });
   return out;
 }

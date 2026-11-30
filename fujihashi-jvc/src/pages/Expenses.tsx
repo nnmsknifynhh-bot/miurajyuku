@@ -3,7 +3,7 @@ import { useStore, errorText } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { ReceiptImg } from '../components/Receipt';
 import { CATEGORY, settleSelfPaid } from '../lib/expense';
-import { dayTitle } from '../lib/day';
+import { allDuties, dayTitle } from '../lib/day';
 import { shrinkImage } from '../lib/image';
 import { saveImage } from '../lib/vault';
 import { voidTx } from '../lib/ledger';
@@ -62,11 +62,11 @@ export function ExpenseEdit(props: { id: string; dayId?: string }) {
       existing ?? {
         id: uid('ex_'),
         date: initDay?.date ?? today(),
-        purchaser: initDay?.duties.find((x) => !x.cancelled)?.name ?? '',
+        purchaser: (initDay ? allDuties(initDay) : []).find((x) => !x.du.cancelled)?.du.name ?? '',
         items: '',
         category: 'drink',
         amount: 0,
-        funding: initDay?.duties.some((x) => x.handedTxId) ? 'advance' : 'self',
+        funding: (initDay ? allDuties(initDay) : []).some((x) => x.du.handedTxId) ? 'advance' : 'self',
         dayId: initDay?.id,
         receiptIds: [],
         review: [],
@@ -146,7 +146,7 @@ export function ExpenseEdit(props: { id: string; dayId?: string }) {
               </Field>
             </div>
             <datalist id="people">
-              {[...new Set([...d.households.map((h) => h.guardian), ...d.days.flatMap((x) => x.duties.map((du) => du.name))])].map((n) => (
+              {[...new Set([...d.households.map((h) => h.guardian), ...d.days.flatMap((x) => allDuties(x).map((y) => y.du.name))])].map((n) => (
                 <option key={n} value={n} />
               ))}
             </datalist>

@@ -1,4 +1,4 @@
-import type { AppData, Car, DayPage, Rider, Role, Settings } from './types';
+import type { Activity, AppData, Car, DayPage, Rider, Role, Settings } from './types';
 import { addTx, AppError } from './ledger';
 import { classify, compact, matchPeople, type CarSplitResult, type RosterPerson } from './carParser';
 import type { ScheduleItem } from './scheduleParser';
@@ -7,40 +7,57 @@ import { fmtDate, nowIso, today, uid } from './util';
 export const ROLE_LABEL: Record<Role, string> = { driver: '運転手', player: '選手', parent: '帯同保護者', other: 'その他（要確認）' };
 
 export function newDay(date: string): DayPage {
-  return { id: uid('day_'), date, activities: [], duties: [], usesHighway: null, cars: [], driverPay: { confirmed: false, payments: [] }, review: [], history: [{ at: nowIso(), text: '作成' }] };
+  return { id: uid('day_'), date, activities: [], review: [], history: [{ at: nowIso(), text: '作成' }] };
+}
+
+export function newActivity(name = '', venue = '', team = ''): Activity {
+  return { id: uid('a_'), team, name, venue, duties: [], usesHighway: null, cars: [], driverPay: { confirmed: false, payments: [] } };
+}
+
+export function actLabel(a: Activity): string {
+  return [a.team ? `${a.team}チーム` : '', a.name || '活動'].filter(Boolean).join(' ');
 }
 
 export function dayTitle(day: DayPage): string {
-  return day.activities.map((a) => a.name).filter(Boolean).join('・') || '活動';
+  return day.activities.map(actLabel).filter(Boolean).join('・') || '活動';
 }
+
+export function findAct(d: AppData, dayId: string, actId: string): { day: DayPage; act: Activity } {
+  const day = d.days.find((x) => x.id === dayId);
+  const act = day?.activities.find((a) => a.id === actId);
+  if (!day || !act) throw new AppError('活動が見つかりません');
+  return { day, act };
+}
+
+const actKey = (team: string, name: string) => compact(`${team}|${name}`);
 
 // ---------- 交通費（集金） ----------
 
 /** 規定の集金額。高速利用が未確認なら null（要確認） */
-export function defaultFare(s: Settings, day: DayPage, role: Role): number | null {
+export function defaultFare(s: Settings, act: Activity, role: Role): number | null {
   if (role === 'driver') return s.fareDriver;
-  if (day.usesHighway === null) return null;
-  if (!day.usesHighway) return s.fareNoHighway;
+  if (act.usesHighway === null) return null;
+  if (!act.usesHighway) return s.fareNoHighway;
   if (role === 'player') return s.fareHighwayPlayer;
   if (role === 'parent') return s.fareHighwayParent;
   return null; // その他は要確認
 }
 
-export function riderFare(s: Settings, day: DayPage, r: Rider): number | null {
-  return r.amountOverride ?? defaultFare(s, day, r.role);
+export function riderFare(s: Settings, act: Activity, r: Rider): number | null {
+  return r.amountOverride ?? defaultFare(s, act, r.role);
 }
 
-export function allRiders(day: DayPage): { car: Car; r: Rider }[] {
-  return day.cars.flatMap((car) => car.riders.map((r) => ({ car, r })));
+export function allRiders(act: Activity): { car: Car; r: Rider }[] {
+  return act.cars.flatMap((car) => car.riders.map((r) => ({ car, r })));
 }
 
-export function fareStats(s: Settings, day: DayPage) {
+export function fareStats(s: Settings, act: Activity) {
   let expected = 0;
   let got = 0;
   const unpaid: { car: Car; r: Rider; fare: number }[] = [];
   const unknown: Rider[] = [];
-  for (const { car, r } of allRiders(day)) {
-    const f = riderFare(s, day, r);
+  for (const { car, r } of allRiders(act)) {
+    const f = riderFare(s, act, r);
     if (f === null) {
       unknown.push(r);
       continue;
@@ -53,13 +70,12 @@ export function fareStats(s: Settings, day: DayPage) {
   return { expected, got, unpaid, unknown };
 }
 
-export function collectFare(d: AppData, dayId: string, riderId: string, date = today()) {
-  const day = d.days.find((x) => x.id === dayId);
-  const found = day && allRiders(day).find((x) => x.r.id === riderId);
-  if (!day || !found) throw new AppError('メンバーが見つかりません');
-  const { r } = found;
+export function collectFare(d: AppData, dayId: string, actId: string, riderId: string, date = today()) {
+  const { day, act } = findAct(d, dayId, actId);
+  const r = allRiders(act).find((x) => x.r.id === riderId)?.r;
+  if (!r) throw new AppError('メンバーが見つかりません');
   if (r.txId) throw new AppError('すでに集金済みです');
-  const fare = riderFare(d.settings, day, r);
+  const fare = riderFare(d.settings, act, r);
   if (fare === null) throw new AppError('集金額が未確定です（高速利用の有無か個別金額を設定してください）');
   if (fare <= 0) throw new AppError('集金額が0円です');
   const tx = addTx(d, {
@@ -68,8 +84,8 @@ export function collectFare(d: AppData, dayId: string, riderId: string, date = t
     amount: fare,
     direction: 'in',
     category: 'transport',
-    description: `${fmtDate(day.date)} ${dayTitle(day)} 交通費`,
-    related: { kind: 'day', id: day.id, subId: r.id },
+    description: `${fmtDate(day.date)} ${actLabel(act)} 交通費`,
+    related: { kind: 'day', id: day.id, subId: r.id, activityId: act.id },
     sourceKey: `fare:${day.id}:${r.id}`,
   });
   r.txId = tx.id;
@@ -89,31 +105,31 @@ export function calcGas(distanceKm: number, roundTrip: boolean, kmPerL: number, 
 
 // ---------- 運転手への支払い ----------
 
-export function drivers(day: DayPage): string[] {
-  return [...new Set(day.cars.flatMap((c) => c.riders.filter((r) => r.role === 'driver').map((r) => r.name)).filter(Boolean))];
+export function drivers(act: Activity): string[] {
+  return [...new Set(act.cars.flatMap((c) => c.riders.filter((r) => r.role === 'driver').map((r) => r.name)).filter(Boolean))];
 }
 
 /** 基準車両で確定した ガソリン代＋往復高速代 を全運転手に同額 */
-export function driverBase(day: DayPage): number | null {
-  const p = day.driverPay;
+export function driverBase(act: Activity): number | null {
+  const p = act.driverPay;
   if (!p.confirmed || p.gasYen === undefined) return null;
   return (p.gasYen ?? 0) + (p.tollRoundTripYen ?? 0);
 }
 
 /** 運転手リストと支払い行を同期（既存の支払い記録は消さない） */
-export function syncDriverPayments(day: DayPage) {
-  for (const name of drivers(day)) {
-    if (!day.driverPay.payments.some((p) => compact(p.driverName) === compact(name))) day.driverPay.payments.push({ id: uid('dp_'), driverName: name });
+export function syncDriverPayments(act: Activity) {
+  for (const name of drivers(act)) {
+    if (!act.driverPay.payments.some((p) => compact(p.driverName) === compact(name))) act.driverPay.payments.push({ id: uid('dp_'), driverName: name });
   }
-  day.driverPay.payments = day.driverPay.payments.filter((p) => p.txId || drivers(day).some((n) => compact(n) === compact(p.driverName)));
+  act.driverPay.payments = act.driverPay.payments.filter((p) => p.txId || drivers(act).some((n) => compact(n) === compact(p.driverName)));
 }
 
-export function payDriver(d: AppData, dayId: string, paymentId: string, date = today()) {
-  const day = d.days.find((x) => x.id === dayId);
-  const p = day?.driverPay.payments.find((x) => x.id === paymentId);
-  if (!day || !p) throw new AppError('支払い先が見つかりません');
+export function payDriver(d: AppData, dayId: string, actId: string, paymentId: string, date = today()) {
+  const { day, act } = findAct(d, dayId, actId);
+  const p = act.driverPay.payments.find((x) => x.id === paymentId);
+  if (!p) throw new AppError('支払い先が見つかりません');
   if (p.txId) throw new AppError('すでに支払い済みです');
-  const amount = p.amountOverride ?? driverBase(day);
+  const amount = p.amountOverride ?? driverBase(act);
   if (amount === null) throw new AppError('基準車両のガソリン代・高速代を確定してください');
   const tx = addTx(d, {
     date,
@@ -121,8 +137,8 @@ export function payDriver(d: AppData, dayId: string, paymentId: string, date = t
     amount,
     direction: 'out',
     category: 'driver',
-    description: `${fmtDate(day.date)} ${dayTitle(day)} 運転手交通費`,
-    related: { kind: 'day', id: day.id, subId: p.id },
+    description: `${fmtDate(day.date)} ${actLabel(act)} 運転手交通費`,
+    related: { kind: 'day', id: day.id, subId: p.id, activityId: act.id },
     sourceKey: `driver:${day.id}:${p.id}`,
   });
   p.txId = tx.id;
@@ -131,10 +147,23 @@ export function payDriver(d: AppData, dayId: string, paymentId: string, date = t
 
 // ---------- 当番準備金 ----------
 
-export function handPrep(d: AppData, dayId: string, dutyId: string, date = today()) {
-  const day = d.days.find((x) => x.id === dayId);
-  const du = day?.duties.find((x) => x.id === dutyId);
-  if (!day || !du) throw new AppError('当番が見つかりません');
+export function allDuties(day: DayPage) {
+  return day.activities.flatMap((act) => act.duties.map((du) => ({ act, du })));
+}
+
+export function addDuty(act: Activity, name: string, amount: number | null) {
+  const n = name.trim();
+  if (!n) throw new AppError('当番の名前を入力してください');
+  const old = act.duties.find((x) => compact(x.name) === compact(n));
+  if (old && !old.cancelled) throw new AppError(`${n} はすでにこの活動の当番です`);
+  if (old) old.cancelled = false;
+  else act.duties.push({ id: uid('du_'), name: n, amount });
+}
+
+export function handPrep(d: AppData, dayId: string, actId: string, dutyId: string, date = today()) {
+  const { day, act } = findAct(d, dayId, actId);
+  const du = act.duties.find((x) => x.id === dutyId);
+  if (!du) throw new AppError('当番が見つかりません');
   if (du.handedTxId) throw new AppError('すでに渡しています');
   if (du.amount === null || du.amount <= 0) throw new AppError('準備金の金額を入力してください');
   const tx = addTx(d, {
@@ -143,8 +172,8 @@ export function handPrep(d: AppData, dayId: string, dutyId: string, date = today
     amount: du.amount,
     direction: 'out',
     category: 'prep',
-    description: `${fmtDate(day.date)} ${dayTitle(day)} 当番準備金`,
-    related: { kind: 'day', id: day.id, subId: du.id },
+    description: `${fmtDate(day.date)} ${actLabel(act)} 当番準備金`,
+    related: { kind: 'day', id: day.id, subId: du.id, activityId: act.id },
     sourceKey: `prep:${day.id}:${du.id}`,
   });
   du.handedTxId = tx.id;
@@ -199,7 +228,7 @@ function makeRider(name: string, role: Role, people: RosterPerson[], issues: str
   return r;
 }
 
-/** 同じ日に同じ人が2回登録されていないか */
+/** 同じ活動に同じ人が2回登録されていないか */
 export function duplicateIssues(cars: Car[]): string[] {
   const seen = new Map<string, string[]>();
   for (const c of cars)
@@ -215,11 +244,13 @@ export function duplicateIssues(cars: Car[]): string[] {
 
 export type ScheduleChange =
   | { kind: 'newDay'; date: string; items: ScheduleItem[] }
-  | { kind: 'addActivity'; dayId: string; date: string; name: string; venue: string }
-  | { kind: 'venue'; dayId: string; date: string; activityId: string; name: string; from: string; to: string }
-  | { kind: 'addDuty'; dayId: string; date: string; name: string }
-  | { kind: 'missingDuty'; dayId: string; date: string; dutyId: string; name: string; paid: boolean }
-  | { kind: 'missingActivity'; dayId: string; date: string; name: string };
+  | { kind: 'addActivity'; dayId: string; date: string; item: ScheduleItem }
+  | { kind: 'venue'; dayId: string; date: string; activityId: string; label: string; from: string; to: string }
+  | { kind: 'addDuty'; dayId: string; date: string; activityId: string; label: string; name: string }
+  | { kind: 'missingDuty'; dayId: string; date: string; activityId: string; label: string; dutyId: string; name: string; paid: boolean }
+  | { kind: 'missingActivity'; dayId: string; date: string; label: string };
+
+const itemLabel = (it: ScheduleItem) => actLabel({ team: it.team ?? '', name: it.activity } as Activity);
 
 export function diffSchedule(d: AppData, items: ScheduleItem[]): ScheduleChange[] {
   const byDate = new Map<string, ScheduleItem[]>();
@@ -232,16 +263,27 @@ export function diffSchedule(d: AppData, items: ScheduleItem[]): ScheduleChange[
       continue;
     }
     for (const it of its) {
-      const a = day.activities.find((x) => compact(x.name) === compact(it.activity));
-      if (!a) out.push({ kind: 'addActivity', dayId: day.id, date, name: it.activity, venue: it.venue });
-      else if (it.venue && compact(a.venue) !== compact(it.venue)) out.push({ kind: 'venue', dayId: day.id, date, activityId: a.id, name: a.name, from: a.venue, to: it.venue });
+      const a = day.activities.find((x) => actKey(x.team, x.name) === actKey(it.team ?? '', it.activity));
+      if (!a) {
+        out.push({ kind: 'addActivity', dayId: day.id, date, item: it });
+        continue;
+      }
+      const label = actLabel(a);
+      if (it.venue && compact(a.venue) !== compact(it.venue)) out.push({ kind: 'venue', dayId: day.id, date, activityId: a.id, label, from: a.venue, to: it.venue });
+      for (const n of it.duties) if (!a.duties.some((x) => !x.cancelled && compact(x.name) === compact(n))) out.push({ kind: 'addDuty', dayId: day.id, date, activityId: a.id, label, name: n });
+      for (const du of a.duties)
+        if (!du.cancelled && !it.duties.some((n) => compact(n) === compact(du.name))) out.push({ kind: 'missingDuty', dayId: day.id, date, activityId: a.id, label, dutyId: du.id, name: du.name, paid: !!du.handedTxId });
     }
-    const names = its.flatMap((i) => i.duties);
-    for (const n of names) if (!day.duties.some((x) => !x.cancelled && compact(x.name) === compact(n))) out.push({ kind: 'addDuty', dayId: day.id, date, name: n });
-    for (const du of day.duties) if (!du.cancelled && !names.some((n) => compact(n) === compact(du.name))) out.push({ kind: 'missingDuty', dayId: day.id, date, dutyId: du.id, name: du.name, paid: !!du.handedTxId });
-    for (const a of day.activities) if (!its.some((i) => compact(i.activity) === compact(a.name))) out.push({ kind: 'missingActivity', dayId: day.id, date, name: a.name });
+    for (const a of day.activities)
+      if (!its.some((i) => actKey(i.team ?? '', i.activity) === actKey(a.team, a.name))) out.push({ kind: 'missingActivity', dayId: day.id, date, label: actLabel(a) });
   }
   return out;
+}
+
+function activityFromItem(d: AppData, it: ScheduleItem): Activity {
+  const a = newActivity(it.activity, it.venue, it.team ?? '');
+  for (const n of it.duties) if (!a.duties.some((x) => compact(x.name) === compact(n))) a.duties.push({ id: uid('du_'), name: n, amount: d.settings.prepDefault });
+  return a;
 }
 
 export function applyScheduleChange(d: AppData, c: ScheduleChange) {
@@ -249,46 +291,43 @@ export function applyScheduleChange(d: AppData, c: ScheduleChange) {
   if (c.kind === 'newDay') {
     const day = newDay(c.date);
     for (const it of c.items) {
-      if (!day.activities.some((a) => compact(a.name) === compact(it.activity))) day.activities.push({ id: uid('a_'), name: it.activity, venue: it.venue });
-      for (const n of it.duties) if (!day.duties.some((x) => compact(x.name) === compact(n))) day.duties.push({ id: uid('du_'), name: n, amount: d.settings.prepDefault });
-      for (const rv of it.review) day.review.push(`${it.activity}: ${rv}`);
+      const ex = day.activities.find((a) => actKey(a.team, a.name) === actKey(it.team ?? '', it.activity));
+      if (ex) for (const n of it.duties) !ex.duties.some((x) => compact(x.name) === compact(n)) && ex.duties.push({ id: uid('du_'), name: n, amount: d.settings.prepDefault });
+      else day.activities.push(activityFromItem(d, it));
+      for (const rv of it.review) day.review.push(`${itemLabel(it)}: ${rv}`);
     }
-    day.history.push({ at, text: '予定表から作成' });
+    day.history.push({ at, text: '当番表から作成' });
     d.days.push(day);
     return;
   }
   const day = d.days.find((x) => x.id === c.dayId);
   if (!day) return;
-  if (c.kind === 'addActivity') day.activities.push({ id: uid('a_'), name: c.name, venue: c.venue });
-  if (c.kind === 'venue') day.activities.find((a) => a.id === c.activityId)!.venue = c.to;
-  if (c.kind === 'addDuty') {
-    // 以前取消扱いにした同じ人は、記録ごと元に戻す
-    const old = day.duties.find((x) => x.cancelled && compact(x.name) === compact(c.name));
-    if (old) old.cancelled = false;
-    else day.duties.push({ id: uid('du_'), name: c.name, amount: d.settings.prepDefault });
-  }
-  if (c.kind === 'missingDuty') {
-    const du = day.duties.find((x) => x.id === c.dutyId)!;
+  const act = 'activityId' in c ? day.activities.find((a) => a.id === c.activityId) : undefined;
+  if (c.kind === 'addActivity') day.activities.push(activityFromItem(d, c.item));
+  if (c.kind === 'venue' && act) act.venue = c.to;
+  if (c.kind === 'addDuty' && act) addDuty(act, c.name, d.settings.prepDefault);
+  if (c.kind === 'missingDuty' && act) {
+    const du = act.duties.find((x) => x.id === c.dutyId)!;
     du.cancelled = true; // 記録は残す
-    if (du.handedTxId) day.review.push(`${du.name} は予定表から外れましたが準備金を渡し済みです（返金を確認）`);
+    if (du.handedTxId) day.review.push(`${du.name}（${c.label}）は当番表から外れましたが準備金を渡し済みです（返金を確認）`);
   }
-  if (c.kind === 'missingActivity') day.review.push(`予定表から「${c.name}」が消えています（中止か確認）`);
-  day.history.push({ at, text: `予定表の変更を反映: ${describeChange(c)}` });
+  if (c.kind === 'missingActivity') day.review.push(`当番表から「${c.label}」が消えています（中止か確認）`);
+  day.history.push({ at, text: `当番表の変更を反映: ${describeChange(c)}` });
 }
 
 export function describeChange(c: ScheduleChange): string {
   switch (c.kind) {
     case 'newDay':
-      return `${fmtDate(c.date)} の会計ページを新規作成（${c.items.map((i) => i.activity).join('・')}）`;
+      return `${fmtDate(c.date)} の会計ページを新規作成（${c.items.map(itemLabel).join('・')}）`;
     case 'addActivity':
-      return `${fmtDate(c.date)} に活動「${c.name}」を追加`;
+      return `${fmtDate(c.date)} に活動「${itemLabel(c.item)}」を追加${c.item.duties.length ? `（当番 ${c.item.duties.join('、')}）` : ''}`;
     case 'venue':
-      return `${fmtDate(c.date)} ${c.name} の会場: ${c.from || '未設定'} → ${c.to}`;
+      return `${fmtDate(c.date)} ${c.label} の会場: ${c.from || '未設定'} → ${c.to}`;
     case 'addDuty':
-      return `${fmtDate(c.date)} の当番に ${c.name} を追加`;
+      return `${fmtDate(c.date)} ${c.label} の当番に ${c.name} を追加`;
     case 'missingDuty':
-      return `${fmtDate(c.date)} の当番 ${c.name} が予定表にありません → 取消扱い${c.paid ? '（準備金渡し済み・記録は保持）' : ''}`;
+      return `${fmtDate(c.date)} ${c.label} の当番 ${c.name} が当番表にありません → 取消扱い${c.paid ? '（準備金渡し済み・記録は保持）' : ''}`;
     case 'missingActivity':
-      return `${fmtDate(c.date)} の「${c.name}」が予定表にありません（要確認メモを追加）`;
+      return `${fmtDate(c.date)} の「${c.label}」が当番表にありません（要確認メモを追加）`;
   }
 }

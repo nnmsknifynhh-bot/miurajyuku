@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, Check, Field, Seg, TopBar, go, needs } from '../components/ui';
-import { applyScheduleChange, dayTitle, describeChange, diffSchedule, newDay, type ScheduleChange } from '../lib/day';
+import { allDuties, applyScheduleChange, dayTitle, describeChange, diffSchedule, newDay, type ScheduleChange } from '../lib/day';
 import { parseScheduleText, type ScheduleItem } from '../lib/scheduleParser';
 import { COL_LABEL, guessMapping, parseTable, tableToItems, type ColRole, type Mapping } from '../lib/sheetImport';
 import { dayLabel, holidayName, isWeekendOrHoliday } from '../lib/holidays';
@@ -75,7 +75,7 @@ export function Days() {
                       {fmtDate(day.date)} {dayTitle(day)}
                     </div>
                     <div className="meta">
-                      {dayLabel(day.date)}・当番 {day.duties.filter((x) => !x.cancelled).map((x) => x.name).join('、') || 'なし'} {day.review.length > 0 && <span className="chip warn">要確認{day.review.length}</span>}
+                      {dayLabel(day.date)}・当番 {allDuties(day).filter((x) => !x.du.cancelled).map((x) => x.du.name).join('、') || 'なし'} {day.review.length > 0 && <span className="chip warn">要確認{day.review.length}</span>}
                     </div>
                   </div>
                   <span className="muted">›</span>
@@ -94,10 +94,10 @@ interface Row extends ScheduleItem { key: string; use: boolean; dutiesText: stri
 const SAMPLE_SHEET = (t: string) => {
   const lines = sampleScheduleText(t).split('\n');
   const row = (l: string) => {
-    const m = l.match(/^(\S+) (.+?)(?: @(\S+))?(?: 当番：(.+))?$/);
-    return m ? [m[1], m[2], m[3] ?? '', ...(m[4] ?? '').split(/[、・]/)].join('\t') : l;
+    const m = l.match(/^(\S+) (?:([A-Z])チーム )?(.+?)(?: @(\S+))?(?: 当番：(.+))?$/);
+    return m ? [m[1], m[2] ?? '', m[3], m[4] ?? '', ...(m[5] ?? '').split(/[、・]/)].join('\t') : l;
   };
-  return ['日付\t活動\t会場\t当番1\t当番2', ...lines.map(row)].join('\n');
+  return ['日付\tチーム\t活動\t会場\t当番1\t当番2', ...lines.map(row)].join('\n');
 };
 
 export function ScheduleImport() {
@@ -139,7 +139,7 @@ export function ScheduleImport() {
     const use = rows!.filter((r) => r.use);
     const bad = use.find((r) => !/^\d{4}-\d{2}-\d{2}$/.test(r.date));
     if (bad) return toast({ text: '日付が正しくない行があります', err: true });
-    const items = use.map((r) => ({ date: r.date, activity: r.activity.trim() || '要確認', venue: r.venue.trim(), duties: r.dutiesText.split(/[、,・\s]+/).filter(Boolean), review: r.review }));
+    const items = use.map((r) => ({ date: r.date, team: (r.team ?? '').trim(), activity: r.activity.trim() || '要確認', venue: r.venue.trim(), duties: r.dutiesText.split(/[、,・\s]+/).filter(Boolean), review: r.review }));
     // 確認する日付の範囲だけで比較（他の月のページは対象外）
     const dates = new Set(items.map((i) => i.date));
     const scoped = { ...d, days: d.days.filter((x) => dates.has(x.date)) };
@@ -249,10 +249,13 @@ export function ScheduleImport() {
             {rows.length === 0 && <div className="empty">活動を読み取れませんでした</div>}
             {rows.map((r) => (
               <Card key={r.key}>
-                <Check checked={r.use} onChange={(b) => setRow(r.key, { use: b })} label={<b>{/^\d{4}-\d{2}-\d{2}$/.test(r.date) ? `${fmtDate(r.date)} ${dayLabel(r.date)}` : '日付 要確認'}</b>} />
+                <Check checked={r.use} onChange={(b) => setRow(r.key, { use: b })} label={<b>{/^\d{4}-\d{2}-\d{2}$/.test(r.date) ? `${fmtDate(r.date)} ${dayLabel(r.date)}` : '日付 要確認'}{r.team ? `　${r.team}チーム` : ''}</b>} />
                 {/^\d{4}-\d{2}-\d{2}$/.test(r.date) && !isWeekendOrHoliday(r.date) && <div className="alert info">平日の活動です（対象外。必要ならチェック）</div>}
                 {r.review.length > 0 && <div className="alert warn">⚠️ 要確認: {r.review.join('、')}</div>}
                 <div className="row">
+                  <Field label="チーム" style={{ maxWidth: 80 }}>
+                    <input type="text" value={r.team ?? ''} placeholder="全体" onChange={(e) => setRow(r.key, { team: e.target.value.toUpperCase() })} />
+                  </Field>
                   <Field label="日付">
                     <input type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ''} className={/^\d{4}-\d{2}-\d{2}$/.test(r.date) ? '' : 'needs'} onChange={(e) => setRow(r.key, { date: e.target.value })} />
                   </Field>

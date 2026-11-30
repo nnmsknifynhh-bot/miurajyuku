@@ -33,8 +33,8 @@ export function sampleScheduleText(base = today()): string {
   const [a, b, c, e] = nextWeekendDays(4, base);
   return [
     `${md(a)} 練習 @藤橋小体育館 当番：田中母、佐藤父`,
-    `${md(b)} 練習試合 @市民体育館 当番：鈴木母`,
-    `${md(b)} 午後 合同練習 @市民体育館`,
+    `${md(b)} Aチーム 練習試合 @市民体育館 当番：鈴木母`,
+    `${md(b)} Bチーム 練習 @藤橋小体育館 当番：渡辺母`,
     `${md(c)} 県大会 @県立総合体育館 当番：高橋母・伊藤母`,
     `${md(e)} 休み`,
   ].join('\n');
@@ -42,7 +42,7 @@ export function sampleScheduleText(base = today()): string {
 
 export function sampleCarText(base = today()): string {
   const b = nextWeekendDays(2, base)[1];
-  return `${md(b)} 練習試合 配車
+  return `${md(b)} Aチーム 練習試合 配車
 🚗三浦車（運転：三浦母）
 ・三浦 ゆい
 ・田中 はな、田中 こころ
@@ -84,15 +84,18 @@ export function sampleData(): AppData {
 
   // 2つ目の活動日に配車を登録（高速利用あり）
   const day = d.days.sort((a, b) => a.date.localeCompare(b.date))[1];
-  if (day) {
+  const act = day?.activities.find((a) => a.team === 'A');
+  if (day && act) {
     const r = carsFromParsed(parseCarSplit(sampleCarText(t), t), rosterPeople(d), d.settings.referencePerson);
-    day.cars = r.cars;
-    day.cars[2].riders = day.cars[2].riders.filter((x) => x.name !== 'ゆい'); // サンプルの重複を解消
-    day.usesHighway = true;
-    day.driverPay.refCarId = r.refCarId;
-    syncDriverPayments(day);
-    collectFare(d, day.id, day.cars[0].riders[1].id, t);
-    handPrep(d, day.id, day.duties[0].id, t);
+    act.cars = r.cars;
+    act.cars[2].riders = act.cars[2].riders.filter((x) => x.name !== 'ゆい'); // サンプルの重複を解消
+    act.usesHighway = true;
+    act.driverPay.refCarId = r.refCarId;
+    syncDriverPayments(act);
+    collectFare(d, day.id, act.id, act.cars[0].riders[1].id, t);
+    handPrep(d, day.id, act.id, act.duties[0].id, t);
+    const b = day.activities.find((a) => a.team === 'B');
+    if (b) b.usesHighway = false;
   }
   return d;
 }

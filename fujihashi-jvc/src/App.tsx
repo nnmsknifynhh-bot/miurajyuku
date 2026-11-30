@@ -76,7 +76,7 @@ function Shell() {
   let page;
   if (p === '/days') page = <Days />;
   else if (p === '/schedule') page = <ScheduleImport />;
-  else if (seg[1] === 'day' && seg[2] && seg[3] === 'cars') page = <CarImport key={seg[2]} dayId={seg[2]} />;
+  else if (seg[1] === 'day' && seg[2] && seg[3] && seg[4] === 'cars') page = <CarImport key={seg[3]} dayId={seg[2]} actId={seg[3]} />;
   else if (seg[1] === 'day' && seg[2]) page = <DayPage key={seg[2]} id={seg[2]} />;
   else if (p === '/expenses') page = <Expenses />;
   else if (seg[1] === 'expense' && seg[2]) page = <ExpenseEdit key={path} id={seg[2]} dayId={q.get('day') ?? undefined} />;

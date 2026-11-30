@@ -3,6 +3,7 @@ import { guessYmd, normalizeText, today } from './util';
 /** 予定表の1活動（AI・テキスト解析の共通形） */
 export interface ScheduleItem {
   date: string;
+  team?: string; // A / B など（空欄 = 全体）
   activity: string;
   venue: string;
   duties: string[];
@@ -42,11 +43,17 @@ export function parseScheduleText(input: string, base = today()): ScheduleItem[]
       venue = vm[1].trim();
       rest = rest.slice(0, vm.index).trim();
     }
+    let team = '';
+    const tmm = rest.match(/^[【\[(（]?\s*([A-ZＡ-Ｚa-z])\s*(?:チーム|ﾁｰﾑ)?\s*[】\])）]?\s+/) ?? rest.match(/^([A-Z])チーム/);
+    if (tmm) {
+      team = tmm[1].toUpperCase();
+      rest = rest.slice(tmm[0].length).trim();
+    }
     const activity = rest.replace(/^[\s:\-|]+|[\s:\-|]+$/g, '').replace(/\s+/g, ' ');
     if (/^(休み|オフ|なし)$/.test(activity) && !duties.length) continue;
     if (!activity) review.push('活動名');
     if (/[?？□■]/.test(line)) review.push('読み取れない文字');
-    out.push({ date, activity: activity || '要確認', venue, duties, review });
+    out.push({ date, team, activity: activity || '要確認', venue, duties, review });
   }
   return out;
 }

@@ -2,7 +2,7 @@ import { useStore } from '../store';
 import { Amt, Card, TopBar } from '../components/ui';
 import { activeTxs, balance, CATEGORY_LABEL } from '../lib/ledger';
 import { outstanding } from '../lib/fees';
-import { dayTitle, driverBase, fareStats } from '../lib/day';
+import { actLabel, dayTitle, driverBase, fareStats } from '../lib/day';
 import { prepGroups } from '../lib/expense';
 import { dayLabel } from '../lib/holidays';
 import { fmtDate, monthOf, today, yen } from '../lib/util';
@@ -11,12 +11,13 @@ export function useOutstanding() {
   const { data: d } = useStore();
   const t = today();
   const fees = d.bills.filter((b) => outstanding(b) > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const fares = d.days.flatMap((day) => {
-    const st = fareStats(d.settings, day);
-    return st.unpaid.length || st.unknown.length ? [{ day, ...st }] : [];
+  const acts = d.days.flatMap((day) => day.activities.map((act) => ({ day, act })));
+  const fares = acts.flatMap(({ day, act }) => {
+    const st = fareStats(d.settings, act);
+    return st.unpaid.length || (st.unknown.length && act.cars.length) ? [{ day, act, ...st }] : [];
   });
-  const driversDue = d.days.flatMap((day) => day.driverPay.payments.filter((p) => !p.txId).map((p) => ({ day, p, amount: p.amountOverride ?? driverBase(day) })));
-  const preps = d.days.flatMap((day) => day.duties.filter((du) => !du.cancelled && !du.handedTxId).map((du) => ({ day, du })));
+  const driversDue = acts.flatMap(({ day, act }) => act.driverPay.payments.filter((p) => !p.txId).map((p) => ({ day, act, p, amount: p.amountOverride ?? driverBase(act) })));
+  const preps = acts.flatMap(({ day, act }) => act.duties.filter((du) => !du.cancelled && !du.handedTxId).map((du) => ({ day, act, du })));
   const selfExp = d.expenses.filter((e) => e.funding === 'self' && !e.settleTxId);
   const prepSet = prepGroups(d).filter((g) => !g.settled && (g.spent > 0 || d.days.find((x) => x.id === g.dayId)!.date < t));
   return { t, fees, fares, driversDue, preps, selfExp, prepSet };
@@ -62,8 +63,7 @@ export function Home() {
             ) : (
               <ul className="list">
                 {days.map((day) => {
-                  const st = fareStats(d.settings, day);
-                  const todo = st.unpaid.length + day.duties.filter((x) => !x.cancelled && !x.handedTxId).length + day.driverPay.payments.filter((p) => !p.txId).length;
+                  const todo = day.activities.reduce((n, a) => n + fareStats(d.settings, a).unpaid.length + a.duties.filter((x) => !x.cancelled && !x.handedTxId).length + a.driverPay.payments.filter((p) => !p.txId).length, 0);
                   return (
                     <li key={day.id}>
                       <a className="main" href={`#/day/${day.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
@@ -110,10 +110,10 @@ export function Home() {
             ) : (
               <ul className="list">
                 {o.fares.map((f) => (
-                  <li key={f.day.id}>
+                  <li key={f.act.id}>
                     <a className="main" href={`#/day/${f.day.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
                       <div className="title">
-                        {fmtDate(f.day.date)} {dayTitle(f.day)} {f.day.date < o.t && f.unpaid.length > 0 && <span className="chip bad">当日を過ぎています</span>}
+                        {fmtDate(f.day.date)} {actLabel(f.act)} {f.day.date < o.t && f.unpaid.length > 0 && <span className="chip bad">当日を過ぎています</span>}
                       </div>
                       <div className="meta">
                         {f.unpaid.map((u) => u.r.name).join('、')}
@@ -132,12 +132,12 @@ export function Home() {
               <div className="empty">未払いはありません</div>
             ) : (
               <ul className="list">
-                {o.driversDue.map(({ day, p, amount }) => (
+                {o.driversDue.map(({ day, act, p, amount }) => (
                   <li key={p.id}>
                     <a className="main" href={`#/day/${day.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
                       <div className="title">{p.driverName}</div>
                       <div className="meta">
-                        {fmtDate(day.date)} {dayTitle(day)} {day.date > o.t ? '・遠征後に支払い' : ''}
+                        {fmtDate(day.date)} {actLabel(act)} {day.date > o.t ? '・遠征後に支払い' : ''}
                       </div>
                     </a>
                     {amount === null ? <span className="chip warn">金額未確定</span> : <Amt v={amount} />}
@@ -152,12 +152,12 @@ export function Home() {
               <div className="empty">未渡しはありません</div>
             ) : (
               <ul className="list">
-                {o.preps.map(({ day, du }) => (
+                {o.preps.map(({ day, act, du }) => (
                   <li key={du.id}>
                     <a className="main" href={`#/day/${day.id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
                       <div className="title">{du.name}</div>
                       <div className="meta">
-                        {fmtDate(day.date)} {dayTitle(day)} {day.date <= o.t && <span className="chip bad">活動日を過ぎています</span>}
+                        {fmtDate(day.date)} {actLabel(act)} {day.date <= o.t && <span className="chip bad">活動日を過ぎています</span>}
                       </div>
                     </a>
                     {du.amount === null ? <span className="chip warn">金額要確認</span> : <Amt v={du.amount} />}

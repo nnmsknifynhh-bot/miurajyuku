@@ -1,10 +1,11 @@
+import { guessMapping, parseTable, tableToItems } from '../src/lib/sheetImport';
 import { describe, expect, it } from 'vitest';
 import { parseCarSplit } from '../src/lib/carParser';
 import { parseScheduleText } from '../src/lib/scheduleParser';
 import { sampleCarText, sampleData } from '../src/lib/sample';
 import { addTx, balance, editTx, voidTx } from '../src/lib/ledger';
 import { collectFee, createBills, feeDueDate, outstanding } from '../src/lib/fees';
-import { applyScheduleChange, calcGas, carsFromParsed, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
+import { addDuty, applyScheduleChange, calcGas, carsFromParsed, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
 import { prepGroups, settlePrep, settleSelfPaid } from '../src/lib/expense';
 import { rosterPeople, parseRoster } from '../src/lib/roster';
 import { holidayName, isWeekendOrHoliday } from '../src/lib/holidays';
@@ -43,32 +44,56 @@ describe('予定表 → 日別会計ページ', () => {
     for (const c of diffSchedule(d, items)) applyScheduleChange(d, c);
     expect(d.days).toHaveLength(1);
     expect(d.days[0].activities).toHaveLength(2);
-    d.settings.prepDefault = 3000;
-    d.days[0].duties[0].amount = 3000;
-    handPrep(d, d.days[0].id, d.days[0].duties[0].id);
-    // 当番交代・会場変更・活動追加
+    const act = d.days[0].activities[0];
+    act.duties[0].amount = 3000;
+    handPrep(d, d.days[0].id, act.id, act.duties[0].id);
     const changes = diffSchedule(d, parseScheduleText('11/22 練習試合 @B 当番：山本母\n11/22 合同練習 @A', BASE));
-    const kinds = changes.map((c) => c.kind).sort();
-    expect(kinds).toEqual(['addDuty', 'missingDuty', 'venue']);
+    expect(changes.map((c) => c.kind).sort()).toEqual(['addDuty', 'missingDuty', 'venue']);
     expect(changes.find((c) => c.kind === 'missingDuty')).toMatchObject({ paid: true });
     for (const c of changes) applyScheduleChange(d, c);
-    const du = d.days[0].duties.find((x) => x.name === '鈴木母')!;
+    const du = act.duties.find((x) => x.name === '鈴木母')!;
     expect(du.cancelled).toBe(true);
-    expect(du.handedTxId).toBeTruthy(); // 記録は残る
+    expect(du.handedTxId).toBeTruthy();
     expect(d.days[0].review.join()).toContain('返金');
     expect(diffSchedule(d, parseScheduleText('11/22 練習試合 @B 当番：山本母\n11/22 合同練習 @A', BASE))).toEqual([]);
-    // 鈴木母が当番表に戻ったら、取消を解除して同じ行（準備金の記録つき）を使う
     for (const c of diffSchedule(d, parseScheduleText('11/22 練習試合 @B 当番：山本母、鈴木母\n11/22 合同練習 @A', BASE))) applyScheduleChange(d, c);
-    expect(d.days[0].duties.filter((x) => x.name === '鈴木母')).toHaveLength(1);
+    expect(act.duties.filter((x) => x.name === '鈴木母')).toHaveLength(1);
     expect(du.cancelled).toBe(false);
+  });
+  it('A・Bチームが同じ日に別の活動（当番も別、片方だけ遠征）', () => {
+    const d = emptyData();
+    const rows = parseTable('日付\tチーム\t活動\t会場\t当番\n12/5\tA\tサレジオ杯\tサレジオ中学校\t飯塚\n12/5\tB\t練習\t藤橋小\t高橋');
+    const items = tableToItems(rows, guessMapping(rows), BASE);
+    expect(items.map((i) => `${i.team}:${i.activity}:${i.duties}`)).toEqual(['A:サレジオ杯:飯塚', 'B:練習:高橋']);
+    for (const c of diffSchedule(d, items)) applyScheduleChange(d, c);
+    const [A, B] = d.days[0].activities;
+    expect(d.days).toHaveLength(1);
+    expect([A.team, A.duties[0].name, B.team, B.duties[0].name]).toEqual(['A', '飯塚', 'B', '高橋']);
+    // Bチームの当番だけ交代 → Bだけに差分
+    const ch = diffSchedule(d, tableToItems(parseTable('日付\tチーム\t活動\t会場\t当番\n12/5\tA\tサレジオ杯\tサレジオ中学校\t飯塚\n12/5\tB\t練習\t藤橋小\t田中'), guessMapping(rows), BASE));
+    expect(ch.map((c) => `${c.kind}:${'label' in c ? c.label : ''}`).sort()).toEqual(['addDuty:Bチーム 練習', 'missingDuty:Bチーム 練習']);
+    // 遠征はAだけ: 高速あり→Aは集金、Bは配車なし
+    A.usesHighway = true;
+    B.usesHighway = false;
+    A.cars = carsFromParsed(parseCarSplit('🚗三浦車（運転：三浦母）\n三浦 ゆい', BASE), []).cars;
+    expect(fareStats(d.settings, A).expected).toBe(1000);
+    expect(fareStats(d.settings, B).expected).toBe(0);
+    // 手動で当番追加（同じ人の二重登録は不可）
+    addDuty(B, '佐藤父', 2000);
+    expect(() => addDuty(B, '佐藤父', 2000)).toThrow(/すでに/);
+  });
+  it('テキストのチーム表記', () => {
+    const r = parseScheduleText('12/5(土) Aチーム サレジオ杯 @サレジオ中学校 当番：飯塚\n12/5(土) 【B】 練習 @藤橋小 当番：高橋', BASE);
+    expect(r.map((x) => `${x.team}:${x.activity}:${x.venue}`)).toEqual(['A:サレジオ杯:サレジオ中学校', 'B:練習:藤橋小']);
   });
 });
 
 describe('配車表と交通費', () => {
   const setup = () => {
     const d = sampleData();
-    const day = d.days.find((x) => x.cars.length)!;
-    return { d, day };
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.length))!;
+    const act = day.activities.find((a) => a.cars.length)!;
+    return { d, day, act };
   };
   it('分類: 運転手・選手・帯同保護者、兄弟は1人ずつ、重複検出', () => {
     const d = sampleData();
@@ -79,52 +104,49 @@ describe('配車表と交通費', () => {
     expect(r.issues.join()).toContain('重複');
   });
   it('高速あり: 選手1000・保護者1000・運転手0。運転手の子は集金対象', () => {
-    const { d, day } = setup();
-    day.usesHighway = true;
+    const { d, act } = setup();
+    act.usesHighway = true;
     const s = d.settings;
-    expect(defaultFare(s, day, 'player')).toBe(1000);
-    expect(defaultFare(s, day, 'parent')).toBe(1000);
-    expect(defaultFare(s, day, 'driver')).toBe(0);
-    const st = fareStats(s, day);
+    expect(defaultFare(s, act, 'player')).toBe(1000);
+    expect(defaultFare(s, act, 'parent')).toBe(1000);
+    expect(defaultFare(s, act, 'driver')).toBe(0);
     // 三浦車: 選手3人(運転手=三浦母の子ゆい含む)+保護者1 = 4000、佐藤車: 選手3=3000（先野コーチは0円）、伊藤車: 選手2=2000
-    expect(st.expected).toBe(9000);
-    expect(day.cars[1].riders.find((r) => r.name.includes('先野'))).toMatchObject({ amountOverride: 0 });
-    expect(day.driverPay.refCarId).toBe(day.cars[1].id);
-    day.usesHighway = false;
-    expect(fareStats(s, day).expected).toBe(0);
-    day.usesHighway = null;
-    expect(fareStats(s, day).unknown.length).toBeGreaterThan(0);
+    expect(fareStats(s, act).expected).toBe(9000);
+    expect(act.cars[1].riders.find((r) => r.name.includes('先野'))).toMatchObject({ amountOverride: 0 });
+    expect(act.driverPay.refCarId).toBe(act.cars[1].id);
+    act.usesHighway = false;
+    expect(fareStats(s, act).expected).toBe(0);
+    act.usesHighway = null;
+    expect(fareStats(s, act).unknown.length).toBeGreaterThan(0);
   });
   it('集金の二重計上防止・個別金額', () => {
-    const { d, day } = setup();
-    const r = day.cars[0].riders[1];
-    expect(() => collectFare(d, day.id, r.id)).toThrow(/集金済み/);
-    const r2 = day.cars[1].riders[1];
+    const { d, day, act } = setup();
+    const r = act.cars[0].riders[1];
+    expect(() => collectFare(d, day.id, act.id, r.id)).toThrow(/集金済み/);
+    const r2 = act.cars[1].riders[1];
     r2.amountOverride = 500;
-    const tx = collectFare(d, day.id, r2.id, '2026-11-20');
+    const tx = collectFare(d, day.id, act.id, r2.id, '2026-11-20');
     expect(tx.amount).toBe(500);
     expect(tx.date).toBe('2026-11-20');
   });
   it('運転手へ同額支給', () => {
-    const { d, day } = setup();
-    syncDriverPayments(day);
-    expect(day.driverPay.payments.map((p) => p.driverName)).toEqual(['三浦母', '佐藤父', '伊藤母']);
-    expect(() => payDriver(d, day.id, day.driverPay.payments[0].id)).toThrow(/確定/);
-    Object.assign(day.driverPay, { distanceKm: 84, gasYen: 1800, tollRoundTripYen: 2400, confirmed: true });
-    expect(driverBase(day)).toBe(4200);
+    const { d, day, act } = setup();
+    syncDriverPayments(act);
+    expect(act.driverPay.payments.map((p) => p.driverName)).toEqual(['三浦母', '佐藤父', '伊藤母']);
+    expect(() => payDriver(d, day.id, act.id, act.driverPay.payments[0].id)).toThrow(/確定/);
+    Object.assign(act.driverPay, { distanceKm: 84, gasYen: 1800, tollRoundTripYen: 2400, confirmed: true });
+    expect(driverBase(act)).toBe(4200);
     const bal = balance(d);
-    for (const p of day.driverPay.payments) payDriver(d, day.id, p.id);
+    for (const p of act.driverPay.payments) payDriver(d, day.id, act.id, p.id);
     expect(balance(d)).toBe(bal - 4200 * 3);
   });
 });
 
 describe('準備金と経費', () => {
   it('準備金の差額精算・立て替え精算', () => {
-    const { d, day } = (() => {
-      const d = sampleData();
-      return { d, day: d.days.find((x) => x.cars.length)! };
-    })();
-    const du = day.duties[0]; // 3000円渡し済み
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.length))!;
+    const du = day.activities.find((a) => a.cars.length)!.duties[0]; // 3000円渡し済み
     d.expenses.push({ id: uid(), date: day.date, purchaser: du.name, items: 'お茶', category: 'drink', amount: 1200, funding: 'advance', dayId: day.id, receiptIds: [], review: [], createdAt: '' });
     d.expenses.push({ id: uid(), date: day.date, purchaser: du.name, items: '弁当', category: 'bento', amount: 2500, funding: 'advance', dayId: day.id, receiptIds: [], review: [], createdAt: '' });
     const g = prepGroups(d).find((x) => x.dayId === day.id)!;
@@ -191,7 +213,6 @@ describe('旧版からの引き継ぎ', () => {
   });
 });
 
-import { guessMapping, parseTable, tableToItems } from '../src/lib/sheetImport';
 
 describe('スプレッドシートからの当番反映', () => {
   it('Googleスプレッドシートのコピー（タブ区切り・見出しあり・当番が複数列・日付セル結合）', () => {
@@ -254,5 +275,15 @@ describe('サンプルを消して本番開始', () => {
     const f = startFresh(d);
     expect([f.households.length, f.days.length, f.txs.length, f.bills.length, f.expenses.length]).toEqual([0, 0, 0, 0, 0]);
     expect(f.settings).toMatchObject({ recorderName: '三浦', fareHighwayPlayer: 1200, prepDefault: null, monthlyFeeDefault: null });
+  });
+});
+
+describe('第2版データの引き継ぎ', () => {
+  it('1日の当番・配車を活動へ移す', () => {
+    const v2 = { version: 2, settings: {}, households: [], bills: [], expenses: [], prepSettlements: [], txs: [], days: [{ id: 'd1', date: '2026-12-05', activities: [{ id: 'a1', name: '練習', venue: 'X' }], duties: [{ id: 'u1', name: '飯塚', amount: 3000 }], usesHighway: true, cars: [], driverPay: { confirmed: false, payments: [] }, review: [], history: [] }] };
+    const d = migrate(v2);
+    expect(d.version).toBe(3);
+    expect(d.days[0].activities[0]).toMatchObject({ id: 'a1', team: '', usesHighway: true });
+    expect(d.days[0].activities[0].duties[0].name).toBe('飯塚');
   });
 });

@@ -1,4 +1,4 @@
-import type { AppData, Settings } from './types';
+import type { Activity, AppData, Settings } from './types';
 import { uid } from './util';
 
 export function defaultSettings(): Settings {
@@ -22,13 +22,14 @@ export function defaultSettings(): Settings {
 }
 
 export function emptyData(): AppData {
-  return { version: 2, settings: defaultSettings(), households: [], bills: [], days: [], expenses: [], prepSettlements: [], txs: [] };
+  return { version: 3, settings: defaultSettings(), households: [], bills: [], days: [], expenses: [], prepSettlements: [], txs: [] };
 }
 
 /** 保存データの不足項目を補う（旧版のデータは空から開始） */
 export function migrate(raw: unknown): AppData {
-  const d = raw as Partial<AppData> & { version?: number };
-  if (d?.version !== 2) {
+  const d = raw as Omit<Partial<AppData>, 'version'> & { version?: number };
+  if (d?.version === 2) return migrate(v2to3(d as unknown as V2Data));
+  if (d?.version !== 3) {
     const fresh = emptyData();
     // 旧版の現金出納帳は引き継ぐ
     if (Array.isArray((d as { txs?: unknown[] })?.txs)) fresh.txs = (d as AppData).txs.map((t) => ({ ...t, category: (['fee', 'opening', 'other'] as string[]).includes(t.category) ? t.category : 'other' }));
@@ -65,4 +66,40 @@ export function startFresh(d: AppData): AppData {
   delete keep.closedThrough;
   fresh.settings = keep;
   return fresh;
+}
+
+// ---- 第2版（1日に当番・配車が1つ）→ 第3版（活動＝チームごと） ----
+interface V2Day {
+  id: string;
+  date: string;
+  activities: { id: string; name: string; venue: string }[];
+  duties: Activity['duties'];
+  usesHighway: boolean | null;
+  cars: Activity['cars'];
+  carSource?: string;
+  driverPay: Activity['driverPay'];
+  notes?: string;
+  review: string[];
+  history: { at: string; text: string }[];
+}
+type V2Data = Omit<AppData, 'version' | 'days'> & { version: 2; days: V2Day[] };
+
+function v2to3(d: V2Data): AppData {
+  const days = d.days.map((x) => {
+    const acts: Activity[] = (x.activities.length ? x.activities : [{ id: uid('a_'), name: '活動', venue: '' }]).map((a) => ({
+      id: a.id,
+      team: '',
+      name: a.name,
+      venue: a.venue,
+      duties: [],
+      usesHighway: null,
+      cars: [],
+      driverPay: { confirmed: false, payments: [] },
+    }));
+    // 当番・配車・運転手支払いは1つ目の活動に移す（あとでチーム別に分けられる）
+    Object.assign(acts[0], { duties: x.duties ?? [], usesHighway: x.usesHighway ?? null, cars: x.cars ?? [], carSource: x.carSource, driverPay: x.driverPay ?? { confirmed: false, payments: [] } });
+    if (x.activities.length > 1 && (x.duties?.length || x.cars?.length)) x.review = [...(x.review ?? []), `当番・配車は「${x.activities[0].name}」にまとめて移しました。チーム別に分かれている場合は移動してください`];
+    return { id: x.id, date: x.date, activities: acts, notes: x.notes, review: x.review ?? [], history: x.history ?? [] };
+  });
+  return { ...(d as unknown as AppData), version: 3, days };
 }

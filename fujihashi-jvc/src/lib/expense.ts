@@ -2,7 +2,7 @@ import type { AppData, ExpenseCategory } from './types';
 import { addTx, AppError } from './ledger';
 import { compact } from './carParser';
 import { fmtDate, nowIso, today, uid } from './util';
-import { dayTitle } from './day';
+import { allDuties, dayTitle } from './day';
 
 export const CATEGORY: Record<ExpenseCategory, string> = { drink: '飲み物', bento: '弁当', equipment: '備品', other: 'その他' };
 
@@ -44,7 +44,7 @@ export function prepGroups(d: AppData): PrepGroup[] {
   const out: PrepGroup[] = [];
   for (const day of d.days) {
     const people = new Map<string, { handed: number; spent: number; name: string }>();
-    for (const du of day.duties) {
+    for (const { du } of allDuties(day)) {
       if (!du.handedTxId) continue;
       const tx = d.txs.find((t) => t.id === du.handedTxId);
       const k = compact(du.name);

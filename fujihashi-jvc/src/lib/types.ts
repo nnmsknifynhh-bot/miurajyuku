@@ -57,7 +57,6 @@ export interface FeeBill {
   note?: string;
 }
 
-export interface Activity { id: ID; name: string; venue: string }
 
 export interface DutyPrep {
   id: ID;
@@ -97,15 +96,23 @@ export interface DriverPay {
   payments: DriverPayment[];
 }
 
-export interface DayPage {
+/** 活動（チーム別）。同じ日にA・Bチームが別の活動をする場合は活動を分ける */
+export interface Activity {
   id: ID;
-  date: string;
-  activities: Activity[];
+  team: string; // 例: A / B（空欄 = 全体）
+  name: string;
+  venue: string;
   duties: DutyPrep[];
   usesHighway: boolean | null; // null = 要確認
   cars: Car[];
   carSource?: string;
   driverPay: DriverPay;
+}
+
+export interface DayPage {
+  id: ID;
+  date: string;
+  activities: Activity[];
   notes?: string;
   review: string[]; // 要確認メモ
   history: { at: string; text: string }[];
@@ -134,7 +141,7 @@ export interface PrepSettlement { id: ID; dayId: ID; person: string; txId?: ID; 
 
 export type TxCategory = 'fee' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'opening' | 'other';
 
-export interface TxRelated { kind: 'fee' | 'day' | 'expense'; id: ID; subId?: ID }
+export interface TxRelated { kind: 'fee' | 'day' | 'expense'; id: ID; subId?: ID; activityId?: ID }
 
 export interface TxRevision {
   at: string;
@@ -160,7 +167,7 @@ export interface Tx {
 }
 
 export interface AppData {
-  version: 2;
+  version: 3;
   settings: Settings;
   households: Household[];
   bills: FeeBill[];
