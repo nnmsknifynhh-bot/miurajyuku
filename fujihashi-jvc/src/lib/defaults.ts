@@ -53,3 +53,16 @@ export function migrate(raw: unknown): AppData {
   out.settings = { ...defaultSettings(), ...d.settings };
   return out;
 }
+
+/** サンプルを消して本番を始める: パスコード・設定は残し、名簿・記録・レシート画像を空にする */
+export function startFresh(d: AppData): AppData {
+  const fresh = emptyData();
+  const keep = { ...d.settings };
+  // サンプル用に入れた値は「要確認」に戻す
+  if (keep.recorderName.includes('サンプル')) keep.recorderName = '会計係';
+  keep.prepDefault = null;
+  keep.monthlyFeeDefault = null;
+  delete keep.closedThrough;
+  fresh.settings = keep;
+  return fresh;
+}

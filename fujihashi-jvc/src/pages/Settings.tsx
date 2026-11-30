@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field, NumInput, Seg, TopBar } from '../components/ui';
-import { migrate } from '../lib/defaults';
-import { clearAll, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
+import { migrate, startFresh } from '../lib/defaults';
+import { clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
 import { download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
 import { sampleData } from '../lib/sample';
 import { currentFiscal } from '../lib/ledger';
@@ -222,6 +222,19 @@ export function SettingsPage() {
 
         <Card title="データ">
           <div className="stack">
+            <button
+              className="btn primary"
+              onClick={async () => {
+                if (!confirm('名簿・会計ページ・経費・月謝・出納帳・レシート画像をすべて消して、本番用に空の状態から始めます。パスコードと設定（チーム名・会計係名・交通費の金額など）は残ります。よろしいですか？')) return;
+                if (prompt('実行する場合は「本番開始」と入力してください') !== '本番開始') return;
+                for (const k of await kvKeys(IMG_PREFIX)) await kvDel(k);
+                replaceAll(startFresh(d));
+                toast('サンプルを消しました。月謝 → 名簿 から部員を登録してください');
+                location.hash = '#/households';
+              }}
+            >
+              🧹 サンプルを消して本番を始める（パスコード・設定は残す）
+            </button>
             <button className="btn" onClick={() => confirm('現在のデータをサンプルデータに置き換えます。よろしいですか？') && (replaceAll(sampleData()), toast('サンプルデータを読み込みました'))}>
               サンプルデータに置き換える
             </button>

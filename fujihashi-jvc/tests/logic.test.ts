@@ -9,7 +9,7 @@ import { prepGroups, settlePrep, settleSelfPaid } from '../src/lib/expense';
 import { rosterPeople, parseRoster } from '../src/lib/roster';
 import { holidayName, isWeekendOrHoliday } from '../src/lib/holidays';
 import { ledgerCsv, transportCsv } from '../src/lib/csv';
-import { emptyData, migrate } from '../src/lib/defaults';
+import { emptyData, migrate, startFresh } from '../src/lib/defaults';
 import { monthEnd, uid } from '../src/lib/util';
 
 const BASE = '2026-11-15';
@@ -242,5 +242,17 @@ describe('ガソリン代の目安計算', () => {
     expect(calcGas(42, true, 12, 169.2)).toMatchObject({ totalKm: 84, result: 1184 });
     expect(calcGas(42, false, 12, 169.2).result).toBe(592);
     expect(() => calcGas(0, true, 12, 169.2)).toThrow();
+  });
+});
+
+describe('サンプルを消して本番開始', () => {
+  it('記録は空、設定は残し、サンプル用の値は要確認に戻す', () => {
+    const d = sampleData();
+    d.settings.teamName = '藤橋JVC';
+    d.settings.recorderName = '三浦';
+    d.settings.fareHighwayPlayer = 1200;
+    const f = startFresh(d);
+    expect([f.households.length, f.days.length, f.txs.length, f.bills.length, f.expenses.length]).toEqual([0, 0, 0, 0, 0]);
+    expect(f.settings).toMatchObject({ recorderName: '三浦', fareHighwayPlayer: 1200, prepDefault: null, monthlyFeeDefault: null });
   });
 });
