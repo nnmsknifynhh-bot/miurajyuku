@@ -132,6 +132,7 @@ export interface Expense {
   dayId?: ID; // 関連する活動日（備品は無くても可）
   activityId?: ID; // 関連する活動（チーム）
   receiptIds: ID[]; // 暗号化保存した画像
+  receiptGroup?: ID; // 1枚のレシートを分類ごとに分けて登録したときの共通ID
   settleTxId?: ID; // 立て替え分の支払い
   review: string[];
   createdAt: string;

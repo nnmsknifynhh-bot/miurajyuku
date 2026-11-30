@@ -38,6 +38,7 @@ export function Expenses() {
                       <div className="meta">
                         {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{e.funding === 'advance' ? '準備金から' : '立て替え'}
                         {day ? `・${fmtDate(day.date)} ${act ? actLabel(act) : dayTitle(day)}` : e.category === 'equipment' ? '・備品（活動なし）' : ''} {e.receiptIds.length > 0 && '📎'}{' '}
+                        {e.receiptGroup && <span className="chip info">同じレシート</span>}{' '}
                         {e.funding === 'self' && (e.settleTxId ? <span className="chip ok">精算済</span> : <span className="chip warn">未精算</span>)}
                       </div>
                     </div>
@@ -77,6 +78,10 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
         createdAt: nowIso(),
       },
   );
+  // 1枚のレシートに複数の分類がある場合の追加明細（新規登録時のみ）
+  const [extra, setExtra] = useState<{ key: string; category: ExpenseCategory; items: string; amount: number }[]>([]);
+  const setLine = (key: string, p: Partial<(typeof extra)[number]>) => setExtra((cur) => cur.map((l) => (l.key === key ? { ...l, ...p } : l)));
+  const total = e.amount + extra.reduce((a, l) => a + (l.amount || 0), 0);
   const [busy, setBusy] = useState(false);
   const [date, , dateBar] = useRecordDate();
   const set = (p: Partial<Expense>) => setE({ ...e, ...p });
@@ -102,13 +107,16 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
     if (!e.purchaser.trim()) return toast({ text: '購入者を入力してください', err: true });
     if (!(e.amount > 0)) return toast({ text: '金額を入力してください', err: true });
     if (e.funding === 'advance' && !e.dayId) return toast({ text: '準備金からの購入は活動日を選んでください', err: true });
+    if (extra.some((l) => !(l.amount > 0))) return toast({ text: '追加した明細の金額を入力してください（不要な明細は✕で削除）', err: true });
+    const group = extra.length > 0 ? uid('rg_') : e.receiptGroup;
+    const lines: Expense[] = extra.map((l) => ({ ...e, id: uid('ex_'), category: l.category, items: l.items, amount: l.amount, receiptGroup: group, review: [], createdAt: nowIso() }));
     const ok = update((x) => {
       const i = x.expenses.findIndex((y) => y.id === e.id);
       if (i >= 0) {
         if (x.expenses[i].settleTxId) throw new Error('精算済みの経費は変更できません（出納帳で取り消してから）');
         x.expenses[i] = e;
-      } else x.expenses.push(e);
-    }, '保存しました');
+      } else x.expenses.push({ ...e, receiptGroup: group }, ...lines);
+    }, lines.length ? `${lines.length + 1}件に分けて保存しました（合計 ${yen(total)}）` : '保存しました');
     if (ok) history.back();
   };
 
@@ -171,6 +179,51 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
                 <NumInput value={e.amount || undefined} onChange={(n) => !locked && set({ amount: n })} />
               </Field>
             </div>
+            {existing?.receiptGroup && (
+              <div className="muted">
+                <span className="chip info">同じレシート</span> このレシートは {d.expenses.filter((x) => x.receiptGroup === existing.receiptGroup).length} 件に分けて登録されています（合計{' '}
+                {yen(d.expenses.filter((x) => x.receiptGroup === existing.receiptGroup).reduce((a, x) => a + x.amount, 0))}）
+              </div>
+            )}
+            {!existing &&
+              extra.map((l) => (
+                <div key={l.key} className="stack" style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}>
+                  <div className="row">
+                    <Field label="同じレシートの明細">
+                      <input type="text" value={l.items} onChange={(ev) => setLine(l.key, { items: ev.target.value })} placeholder="例: お弁当×5" />
+                    </Field>
+                    <button className="btn small" style={{ alignSelf: 'flex-end' }} onClick={() => setExtra((cur) => cur.filter((x) => x.key !== l.key))} aria-label="この明細を削除">
+                      ✕
+                    </button>
+                  </div>
+                  <div className="row">
+                    <Field label="分類">
+                      <select value={l.category} onChange={(ev) => setLine(l.key, { category: ev.target.value as ExpenseCategory })}>
+                        {(Object.keys(CATEGORY) as ExpenseCategory[]).map((k) => (
+                          <option key={k} value={k}>
+                            {CATEGORY[k]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="金額（円）">
+                      <NumInput value={l.amount || undefined} onChange={(n) => setLine(l.key, { amount: n })} />
+                    </Field>
+                  </div>
+                </div>
+              ))}
+            {!existing && (
+              <>
+                <button className="btn block" onClick={() => setExtra((cur) => [...cur, { key: uid('ln_'), category: e.category === 'drink' ? 'bento' : 'drink', items: '', amount: 0 }])}>
+                  ＋ 同じレシートの明細を追加（分類ごとに分ける）
+                </button>
+                {extra.length > 0 && (
+                  <div className="alert info">
+                    レシート合計 <b>{yen(total)}</b>（{extra.length + 1}件）— レシートの合計金額と一致しているか確認してください。購入日・購入者・支払い元・活動・写真は全明細に共通です。
+                  </div>
+                )}
+              </>
+            )}
             <div>
               <div className="muted" style={{ marginBottom: 4 }}>支払い元</div>
               <Seg<Funding> value={e.funding} onChange={(v) => !locked && set({ funding: v })} options={[['advance', '会計から事前に渡したお金'], ['self', '自分で立て替え']]} />
