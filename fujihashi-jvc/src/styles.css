@@ -125,3 +125,7 @@ table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
   .tabs-inner { max-width: 880px; }
   .wide2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 }
+/* iPhone Safari の日付入力が横にはみ出さないように */
+input[type=date], input[type=month] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; text-align: left; display: block; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; }
+label.field > * { min-width: 0; max-width: 100%; }
