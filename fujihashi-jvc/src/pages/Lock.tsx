@@ -4,6 +4,7 @@ import { emptyData, migrate } from '../lib/defaults';
 import { sampleData } from '../lib/sample';
 import { archiveVault, clearAll, kvGet, listSaved, newSession, normPass, saveVault, unsealAny, VAULT_KEY, type Sealed, type Session, requestPersistence } from '../lib/vault';
 import { Check, Field } from '../components/ui';
+import { CurrentUrl, UrlGuard } from '../components/UrlGuard';
 
 const FAIL_KEY = 'jvc-fail';
 function failState(): { n: number; until: number } {
@@ -45,6 +46,16 @@ export function Setup(props: { onDone: (d: AppData, s: Session) => void }) {
   return (
     <div className="lock">
       <h1>🏐 藤橋JVC 会計</h1>
+      <UrlGuard />
+      <div className="alert warn" style={{ flexDirection: 'column', gap: 4 }}>
+        <b>前にこのアプリを使っていましたか？</b>
+        <span>
+          この画面は、<b>このURL・このブラウザで初めて開いたとき</b>だけ出ます。前に入力したデータがあるはずなら、ここで設定せず、いつもと同じ方法（同じURL・ホーム画面のアイコンか Safari か）で開き直してください。
+        </span>
+        <span className="muted">
+          開いているURL: <CurrentUrl />
+        </span>
+      </div>
       <p className="muted" style={{ textAlign: 'center' }}>
         はじめに会計係用のパスコードを設定します。
         <br />
@@ -131,6 +142,7 @@ export function Unlock(props: { onDone: (d: AppData, s: Session) => void; onRese
   return (
     <div className="lock">
       <h1>🔒 藤橋JVC 会計</h1>
+      <UrlGuard />
       <form
         className="stack"
         onSubmit={(e) => {
@@ -148,7 +160,9 @@ export function Unlock(props: { onDone: (d: AppData, s: Session) => void; onRese
         </button>
       </form>
       <p className="muted">全角・半角、前後の空白、先頭の大文字・小文字の違いは自動で試します。</p>
-      <p className="muted" style={{ textAlign: 'center', fontSize: 11 }}>版 {__APP_VERSION__}</p>
+      <p className="muted" style={{ textAlign: 'center', fontSize: 11 }}>
+        版 {__APP_VERSION__}・<CurrentUrl />
+      </p>
       {!forgot ? (
         <button className="btn small" onClick={() => setForgot(true)} style={{ alignSelf: 'center' }}>
           パスコードを忘れた場合

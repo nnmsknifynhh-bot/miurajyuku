@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field, NumInput, Seg, TopBar } from '../components/ui';
+import { CurrentUrl } from '../components/UrlGuard';
 import { migrate, startFresh } from '../lib/defaults';
 import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
 import { download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
@@ -244,7 +245,7 @@ export function SettingsPage() {
             <button className="btn danger" onClick={wipe}>
               この端末の全データを消去
             </button>
-            <div className="muted">アプリの版: {__APP_VERSION__}</div>
+            <div className="muted">アプリの版: {__APP_VERSION__}・URL: <CurrentUrl /></div>
           </div>
         </Card>
       </main>

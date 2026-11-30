@@ -1,4 +1,5 @@
 import { useStore } from '../store';
+import { UrlGuard } from '../components/UrlGuard';
 import { Amt, Card, TopBar } from '../components/ui';
 import { activeTxs, balance, CATEGORY_LABEL } from '../lib/ledger';
 import { outstanding } from '../lib/fees';
@@ -43,6 +44,7 @@ export function Home() {
         }
       />
       <main>
+        <UrlGuard />
         <section className="card hero">
           <div className="label">現在の現金残高</div>
           <div className="big">{yen(balance(d))}</div>
