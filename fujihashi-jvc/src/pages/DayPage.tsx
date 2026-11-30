@@ -5,72 +5,133 @@ import { actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverB
 import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
+import { compact } from '../lib/carParser';
 import type { Activity, AppData, DayPage as Day, GasCalc, Role } from '../lib/types';
 import { fmtDate, uid, yen } from '../lib/util';
 
 type ActMut = (fn: (a: Activity, day: Day, all: AppData) => void, msg?: string) => boolean;
 
+/** 活動日の一覧ページ（活動ごとに別ページへ） */
 export function DayPage(props: { id: string }) {
   const { data: d, update, toast } = useStore();
-  const [date, , dateBar] = useRecordDate();
   const day = d.days.find((x) => x.id === props.id);
   if (!day) return <TopBar title="会計ページが見つかりません" back="/days" />;
+  const mutDay = (fn: (x: Day) => void, msg?: string) => update((x) => fn(x.days.find((y) => y.id === day.id)!), msg);
+  const linkedTx = d.txs.some((t) => !t.voided && t.related?.kind === 'day' && t.related.id === day.id);
+  const addAct = () => {
+    const a = newActivity();
+    if (mutDay((x) => void x.activities.push(a), '活動を追加しました')) go(`/day/${day.id}/${a.id}`);
+  };
+  return (
+    <>
+      <TopBar title={`${fmtDate(day.date)} ${dayLabel(day.date)}`} back="/days" />
+      <main>
+        <Review items={day.review} onClear={(i) => mutDay((x) => void x.review.splice(i, 1))} />
+        <Card title="この日の活動" right={<button className="btn small primary" onClick={addAct}>＋ 活動を追加</button>}>
+          {day.activities.length === 0 && <div className="empty">活動がありません</div>}
+          <ul className="list">
+            {day.activities.map((a) => {
+              const st = fareStats(d.settings, a);
+              const todo = st.unpaid.length + a.duties.filter((x) => !x.cancelled && !x.handedTxId).length + a.driverPay.payments.filter((p) => !p.txId).length;
+              return (
+                <li key={a.id} onClick={() => go(`/day/${day.id}/${a.id}`)} style={{ cursor: 'pointer' }}>
+                  <div className="main">
+                    <div className="title">{actLabel(a)}</div>
+                    <div className="meta">
+                      {a.venue || '会場未設定'}・当番 {a.duties.filter((x) => !x.cancelled).map((x) => x.name).join('、') || 'なし'}
+                      {a.cars.length > 0 && `・車${a.cars.length}台`} {todo > 0 ? <span className="chip info">未処理{todo}</span> : <span className="chip ok">完了</span>}
+                    </div>
+                  </div>
+                  <span className="muted">›</span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="muted">活動ごとに、当番・配車・交通費・運転手への支払い・経費を別のページで管理します。</div>
+        </Card>
+        <Card title="日付とメモ">
+          <div className="stack">
+            <Field label="日付">
+              <input type="date" value={day.date} onChange={(e) => e.target.value && mutDay((x) => void (x.date = e.target.value))} />
+            </Field>
+            <textarea value={day.notes ?? ''} placeholder="メモ" onChange={(e) => mutDay((x) => void (x.notes = e.target.value))} style={{ minHeight: 70 }} />
+            <details>
+              <summary className="muted">変更履歴（{day.history.length}）</summary>
+              {day.history.map((h, i) => (
+                <div key={i} className="muted">
+                  {new Date(h.at).toLocaleString('ja-JP')} {h.text}
+                </div>
+              ))}
+            </details>
+          </div>
+        </Card>
+        <button
+          className="btn danger"
+          onClick={() => {
+            if (linkedTx) return toast({ text: '集金・支払いの記録がある日は削除できません（出納帳で取り消してから）', err: true });
+            if (!confirm(`${fmtDate(day.date)} ${dayTitle(day)} をすべて削除しますか？`)) return;
+            if (update((x) => void ((x.days = x.days.filter((y) => y.id !== day.id)), x.expenses.forEach((e) => e.dayId === day.id && (delete e.dayId, delete e.activityId))), '削除しました')) go('/days');
+          }}
+        >
+          この日をすべて削除
+        </button>
+      </main>
+    </>
+  );
+}
+
+/** 活動（チーム）ごとの会計ページ */
+export function ActivityPage(props: { dayId: string; actId: string }) {
+  const { data: d, update } = useStore();
+  const [date, , dateBar] = useRecordDate();
+  const day = d.days.find((x) => x.id === props.dayId);
+  const act = day?.activities.find((a) => a.id === props.actId);
+  if (!day || !act) return <TopBar title="活動が見つかりません" back="/days" />;
+  const single = day.activities.length === 1;
   const mutDay = (fn: (x: Day, all: AppData) => void, msg?: string) =>
     update((x) => {
       const dd = x.days.find((y) => y.id === day.id)!;
       fn(dd, x);
       dd.activities.forEach(syncDriverPayments);
     }, msg);
-  const exps = d.expenses.filter((e) => e.dayId === day.id);
-  const groups = prepGroups(d).filter((g) => g.dayId === day.id);
-  const linkedTx = d.txs.some((t) => !t.voided && t.related?.kind === 'day' && t.related.id === day.id);
-  const teams = day.activities.length > 1;
+  // この活動の経費（活動の指定が無い古い経費は、活動が1つの日だけ表示）
+  const exps = d.expenses.filter((e) => e.dayId === day.id && (e.activityId === act.id || (!e.activityId && single)));
+  const people = new Set(act.duties.map((x) => compact(x.name)));
+  const groups = prepGroups(d).filter((g) => g.dayId === day.id && (single || people.has(compact(g.person))));
+  const canDelete = !d.txs.some((t) => !t.voided && t.related?.activityId === act.id) && !act.duties.some((x) => x.handedTxId);
 
   return (
     <>
-      <TopBar title={`${fmtDate(day.date)} ${dayLabel(day.date)}`} back="/days" />
+      <TopBar title={`${fmtDate(day.date)} ${actLabel(act)}`} back={single ? '/days' : `/day/${day.id}`} />
       <main>
         {dateBar}
-        <Review items={day.review} onClear={(i) => mutDay((x) => void x.review.splice(i, 1))} />
-        <Card>
+        {!single && (
           <div className="row">
-            <Field label="日付">
-              <input type="date" value={day.date} onChange={(e) => e.target.value && mutDay((x) => void (x.date = e.target.value))} />
-            </Field>
-            <button className="btn small" style={{ alignSelf: 'flex-end' }} onClick={() => mutDay((x) => void x.activities.push(newActivity('', '', x.activities.length ? String.fromCharCode(65 + x.activities.length) : '')), '活動を追加しました')}>
-              ＋ 活動（チーム）を追加
-            </button>
+            {day.activities.map((a) => (
+              <a key={a.id} className={`chip ${a.id === act.id ? 'info' : ''}`} href={`#/day/${day.id}/${a.id}`} style={{ fontSize: 13, padding: '6px 12px', textDecoration: 'none' }}>
+                {actLabel(a)}
+              </a>
+            ))}
+            <a className="chip" href={`#/day/${day.id}`} style={{ fontSize: 13, padding: '6px 12px', textDecoration: 'none' }}>
+              この日の一覧
+            </a>
           </div>
-          {teams && (
-            <div className="row" style={{ marginTop: 8 }}>
-              {day.activities.map((a) => (
-                <a key={a.id} className="chip info" href={`#/day/${day.id}`} onClick={(e) => (e.preventDefault(), document.getElementById(`act-${a.id}`)?.scrollIntoView({ behavior: 'smooth' }))}>
-                  {actLabel(a)}
-                </a>
-              ))}
-            </div>
-          )}
-          <div className="muted" style={{ marginTop: 6 }}>同じ日にA・Bチームが別々に活動する場合は、活動を分けると当番・配車・交通費もチームごとに管理できます。</div>
-        </Card>
+        )}
+        <Review items={day.review} onClear={(i) => mutDay((x) => void x.review.splice(i, 1))} />
+        <ActivitySection
+          day={day}
+          act={act}
+          date={date}
+          canDelete={canDelete}
+          mut={(fn, msg) => mutDay((x, all) => fn(x.activities.find((y) => y.id === act.id)!, x, all), msg)}
+          onDelete={() => {
+            if (!confirm(`「${actLabel(act)}」を削除しますか？`)) return;
+            if (mutDay((x) => void (x.activities = x.activities.filter((y) => y.id !== act.id)), '削除しました')) go(single ? '/days' : `/day/${day.id}`);
+          }}
+        />
 
-        {day.activities.length === 0 && <div className="empty">活動がありません。「＋ 活動（チーム）を追加」を押してください。</div>}
-        {day.activities.map((a) => (
-          <ActivitySection
-            key={a.id}
-            day={day}
-            act={a}
-            date={date}
-            canDelete={!d.txs.some((t) => !t.voided && t.related?.activityId === a.id) && !a.duties.some((x) => x.handedTxId)}
-            mut={(fn, msg) => mutDay((x, all) => fn(x.activities.find((y) => y.id === a.id)!, x, all), msg)}
-            onDelete={() => {
-              if (!confirm(`「${actLabel(a)}」を削除しますか？`)) return;
-              mutDay((x) => void (x.activities = x.activities.filter((y) => y.id !== a.id)), '削除しました');
-            }}
-          />
-        ))}
-
-        <Card title="🧾 経費・準備金の精算" right={<a className="btn small" href={`#/expense/new?day=${day.id}`}>＋経費</a>}>
-          {exps.length === 0 && <div className="empty">この日に関連付けた経費はありません</div>}
+        <Card title="🧾 経費・準備金の精算" right={<a className="btn small" href={`#/expense/new?day=${day.id}&act=${act.id}`}>＋経費</a>}>
+          {exps.length === 0 && <div className="empty">この活動に関連付けた経費はありません</div>}
           <ul className="list">
             {exps.map((e) => (
               <li key={e.id} onClick={() => go(`/expense/${e.id}`)} style={{ cursor: 'pointer' }}>
@@ -118,28 +179,14 @@ export function DayPage(props: { id: string }) {
             </>
           )}
         </Card>
-
-        <Card title="メモ">
-          <textarea value={day.notes ?? ''} onChange={(e) => mutDay((x) => void (x.notes = e.target.value))} style={{ minHeight: 80 }} />
-          <details style={{ marginTop: 6 }}>
-            <summary className="muted">変更履歴（{day.history.length}）</summary>
-            {day.history.map((h, i) => (
-              <div key={i} className="muted">
-                {new Date(h.at).toLocaleString('ja-JP')} {h.text}
-              </div>
-            ))}
-          </details>
-        </Card>
-        <button
-          className="btn danger"
-          onClick={() => {
-            if (linkedTx) return toast({ text: '集金・支払いの記録がある会計ページは削除できません（出納帳で取り消してから）', err: true });
-            if (!confirm(`${fmtDate(day.date)} ${dayTitle(day)} の会計ページを削除しますか？`)) return;
-            if (update((x) => void ((x.days = x.days.filter((y) => y.id !== day.id)), x.expenses.forEach((e) => e.dayId === day.id && delete e.dayId)), '削除しました')) go('/days');
-          }}
-        >
-          この会計ページを削除
-        </button>
+        {single && (
+          <button className="btn" onClick={() => {
+            const a = newActivity();
+            if (mutDay((x) => void x.activities.push(a), '活動を追加しました')) go(`/day/${day.id}/${a.id}`);
+          }}>
+            ＋ この日に別の活動（チーム）を追加
+          </button>
+        )}
       </main>
     </>
   );
@@ -214,6 +261,30 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                   >
                     取消
                   </button>
+                  {day.activities.length > 1 && (
+                    <select
+                      value=""
+                      aria-label="別の活動へ移動"
+                      style={{ width: 'auto', minHeight: 36, padding: '2px 6px', fontSize: 13 }}
+                      onChange={(e) => {
+                        const to = e.target.value;
+                        if (!to) return;
+                        mut((x, dd) => {
+                          const target = dd.activities.find((y) => y.id === to)!;
+                          const moving = x.duties.find((y) => y.id === du.id)!;
+                          x.duties = x.duties.filter((y) => y.id !== du.id);
+                          target.duties.push(moving);
+                        }, `${du.name} を移動しました`);
+                      }}
+                    >
+                      <option value="">移動…</option>
+                      {day.activities.filter((o) => o.id !== a.id).map((o) => (
+                        <option key={o.id} value={o.id}>
+                          → {actLabel(o)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </>
               )}
             </li>

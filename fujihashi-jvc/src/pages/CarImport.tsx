@@ -57,12 +57,12 @@ export function CarImport(props: { dayId: string; actId: string }) {
       dd.history.push({ at: new Date().toISOString(), text: `${actLabel(aa)} の配車表を取り込み（${next.length}台）` });
       syncDriverPayments(aa);
     }, '配車を登録しました');
-    if (ok) go(`/day/${day.id}`);
+    if (ok) go(`/day/${day.id}/${act.id}`);
   };
 
   return (
     <>
-      <TopBar title={`配車 ${fmtDate(day.date)} ${actLabel(act)}`} back={`/day/${day.id}`} />
+      <TopBar title={`配車 ${fmtDate(day.date)} ${actLabel(act)}`} back={`/day/${day.id}/${act.id}`} />
       <main>
         {!cars ? (
           <>

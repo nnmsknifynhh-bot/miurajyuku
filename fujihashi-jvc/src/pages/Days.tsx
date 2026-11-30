@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, Check, Field, Seg, TopBar, go, needs } from '../components/ui';
-import { allDuties, applyScheduleChange, dayTitle, describeChange, diffSchedule, newDay, type ScheduleChange } from '../lib/day';
+import { actLabel, applyScheduleChange, newActivity, describeChange, diffSchedule, newDay, type ScheduleChange } from '../lib/day';
 import { parseScheduleText, type ScheduleItem } from '../lib/scheduleParser';
 import { COL_LABEL, guessMapping, parseTable, tableToItems, type ColRole, type Mapping } from '../lib/sheetImport';
 import { dayLabel, holidayName, isWeekendOrHoliday } from '../lib/holidays';
@@ -18,10 +18,12 @@ export function Days() {
   const days = d.days.filter((x) => monthOf(x.date) === month).sort((a, b) => a.date.localeCompare(b.date));
   const open = (date: string) => {
     const ex = d.days.find((x) => x.date === date);
-    if (ex) return go(`/day/${ex.id}`);
+    if (ex) return go(ex.activities.length === 1 ? `/day/${ex.id}/${ex.activities[0].id}` : `/day/${ex.id}`);
     if (!isWeekendOrHoliday(date) && !confirm(`${fmtDate(date)} は平日です。会計ページを作成しますか？`)) return;
     const day = newDay(date);
-    if (update((x) => void x.days.push(day), '会計ページを作成しました')) go(`/day/${day.id}`);
+    const act = newActivity();
+    day.activities.push(act);
+    if (update((x) => void x.days.push(day), '会計ページを作成しました')) go(`/day/${day.id}/${act.id}`);
   };
   return (
     <>
@@ -68,19 +70,21 @@ export function Days() {
             <div className="empty">ありません</div>
           ) : (
             <ul className="list">
-              {days.map((day) => (
-                <li key={day.id} onClick={() => go(`/day/${day.id}`)} style={{ cursor: 'pointer' }}>
-                  <div className="main">
-                    <div className="title">
-                      {fmtDate(day.date)} {dayTitle(day)}
+              {days.flatMap((day) =>
+                day.activities.map((a) => (
+                  <li key={a.id} onClick={() => go(`/day/${day.id}/${a.id}`)} style={{ cursor: 'pointer' }}>
+                    <div className="main">
+                      <div className="title">
+                        {fmtDate(day.date)} {actLabel(a)}
+                      </div>
+                      <div className="meta">
+                        {dayLabel(day.date)}・{a.venue || '会場未設定'}・当番 {a.duties.filter((x) => !x.cancelled).map((x) => x.name).join('、') || 'なし'} {day.review.length > 0 && <span className="chip warn">要確認{day.review.length}</span>}
+                      </div>
                     </div>
-                    <div className="meta">
-                      {dayLabel(day.date)}・当番 {allDuties(day).filter((x) => !x.du.cancelled).map((x) => x.du.name).join('、') || 'なし'} {day.review.length > 0 && <span className="chip warn">要確認{day.review.length}</span>}
-                    </div>
-                  </div>
-                  <span className="muted">›</span>
-                </li>
-              ))}
+                    <span className="muted">›</span>
+                  </li>
+                )),
+              )}
             </ul>
           )}
         </Card>

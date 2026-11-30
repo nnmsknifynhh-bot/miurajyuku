@@ -130,6 +130,7 @@ export interface Expense {
   amount: number;
   funding: Funding;
   dayId?: ID; // 関連する活動日（備品は無くても可）
+  activityId?: ID; // 関連する活動（チーム）
   receiptIds: ID[]; // 暗号化保存した画像
   settleTxId?: ID; // 立て替え分の支払い
   review: string[];

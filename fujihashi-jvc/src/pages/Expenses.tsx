@@ -3,7 +3,7 @@ import { useStore, errorText } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { ReceiptImg } from '../components/Receipt';
 import { CATEGORY, settleSelfPaid } from '../lib/expense';
-import { allDuties, dayTitle } from '../lib/day';
+import { actLabel, allDuties, dayTitle } from '../lib/day';
 import { shrinkImage } from '../lib/image';
 import { saveImage } from '../lib/vault';
 import { voidTx } from '../lib/ledger';
@@ -28,6 +28,7 @@ export function Expenses() {
             <ul className="list">
               {list.map((e) => {
                 const day = d.days.find((x) => x.id === e.dayId);
+                const act = day?.activities.find((a) => a.id === e.activityId);
                 return (
                   <li key={e.id} onClick={() => go(`/expense/${e.id}`)} style={{ cursor: 'pointer' }}>
                     <div className="main">
@@ -36,7 +37,7 @@ export function Expenses() {
                       </div>
                       <div className="meta">
                         {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{e.funding === 'advance' ? '準備金から' : '立て替え'}
-                        {day ? `・${fmtDate(day.date)} ${dayTitle(day)}` : e.category === 'equipment' ? '・備品（活動なし）' : ''} {e.receiptIds.length > 0 && '📎'}{' '}
+                        {day ? `・${fmtDate(day.date)} ${act ? actLabel(act) : dayTitle(day)}` : e.category === 'equipment' ? '・備品（活動なし）' : ''} {e.receiptIds.length > 0 && '📎'}{' '}
                         {e.funding === 'self' && (e.settleTxId ? <span className="chip ok">精算済</span> : <span className="chip warn">未精算</span>)}
                       </div>
                     </div>
@@ -53,21 +54,24 @@ export function Expenses() {
   );
 }
 
-export function ExpenseEdit(props: { id: string; dayId?: string }) {
+export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string }) {
   const { data: d, update, toast, session } = useStore();
   const existing = d.expenses.find((x) => x.id === props.id);
   const initDay = d.days.find((x) => x.id === props.dayId);
+  const initAct = initDay?.activities.find((a) => a.id === props.actId) ?? (initDay?.activities.length === 1 ? initDay.activities[0] : undefined);
+  const initDuties = initAct ? initAct.duties.map((du) => ({ du })) : initDay ? allDuties(initDay) : [];
   const [e, setE] = useState<Expense>(
     () =>
       existing ?? {
         id: uid('ex_'),
         date: initDay?.date ?? today(),
-        purchaser: (initDay ? allDuties(initDay) : []).find((x) => !x.du.cancelled)?.du.name ?? '',
+        purchaser: initDuties.find((x) => !x.du.cancelled)?.du.name ?? '',
         items: '',
         category: 'drink',
         amount: 0,
-        funding: (initDay ? allDuties(initDay) : []).some((x) => x.du.handedTxId) ? 'advance' : 'self',
+        funding: initDuties.some((x) => x.du.handedTxId) ? 'advance' : 'self',
         dayId: initDay?.id,
+        activityId: initAct?.id,
         receiptIds: [],
         review: [],
         createdAt: nowIso(),
@@ -110,7 +114,7 @@ export function ExpenseEdit(props: { id: string; dayId?: string }) {
 
   return (
     <>
-      <TopBar title={existing ? '経費の編集' : '経費の登録'} back={initDay ? `/day/${initDay.id}` : '/expenses'} />
+      <TopBar title={existing ? '経費の編集' : '経費の登録'} back={initDay ? (initAct ? `/day/${initDay.id}/${initAct.id}` : `/day/${initDay.id}`) : '/expenses'} />
       <main>
         <Review items={e.review} onClear={(i) => set({ review: e.review.filter((_, j) => j !== i) })} />
         <Card title="📷 レシート">
@@ -171,14 +175,24 @@ export function ExpenseEdit(props: { id: string; dayId?: string }) {
               <div className="muted" style={{ marginBottom: 4 }}>支払い元</div>
               <Seg<Funding> value={e.funding} onChange={(v) => !locked && set({ funding: v })} options={[['advance', '会計から事前に渡したお金'], ['self', '自分で立て替え']]} />
             </div>
-            <Field label={`関連する活動日${e.category === 'equipment' ? '（備品は無しでも可）' : ''}`}>
-              <select value={e.dayId ?? ''} disabled={locked} onChange={(ev) => set({ dayId: ev.target.value || undefined })}>
+            <Field label={`関連する活動${e.category === 'equipment' ? '（備品は無しでも可）' : ''}`}>
+              <select
+                value={e.dayId ? `${e.dayId}|${e.activityId ?? ''}` : ''}
+                disabled={locked}
+                onChange={(ev) => {
+                  const [dayId, activityId] = ev.target.value.split('|');
+                  set({ dayId: dayId || undefined, activityId: activityId || undefined });
+                }}
+              >
                 <option value="">関連付けない</option>
-                {days.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {fmtDate(x.date)} {dayTitle(x)}
-                  </option>
-                ))}
+                {days.flatMap((x) =>
+                  x.activities.map((a) => (
+                    <option key={a.id} value={`${x.id}|${a.id}`}>
+                      {fmtDate(x.date)} {actLabel(a)}
+                    </option>
+                  )),
+                )}
+                {e.dayId && !e.activityId && <option value={`${e.dayId}|`}>{fmtDate(d.days.find((x) => x.id === e.dayId)?.date)}（活動未指定）</option>}
               </select>
             </Field>
             {!locked && (
