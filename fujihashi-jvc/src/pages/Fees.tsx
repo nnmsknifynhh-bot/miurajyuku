@@ -66,6 +66,28 @@ export function Fees() {
             <div className="muted">在籍中の家庭ぶん作成します（作成済みの家庭は変わりません）。回収期限のルールは設定で変更できます（要確認事項）。</div>
           </div>
         </Card>
+        {(() => {
+          const missing = d.households.filter((h) => h.active && !bills.some((b) => b.householdId === h.id));
+          if (!missing.length) return null;
+          const noFee = missing.filter((h) => h.monthlyFee === null);
+          return (
+            <Card title={`⚠️ ${Number(month.slice(5))}月分の月謝袋がまだない家庭（${missing.length}）`}>
+              <div className="stack">
+                <div className="muted">{missing.map((h) => `${h.name}${h.monthlyFee === null ? '（金額 要確認）' : ''}`).join('、')}</div>
+                {noFee.length > 0 && (
+                  <div className="alert warn">
+                    金額が「要確認」の家庭は作成できません。<a href="#/households">名簿</a>で家庭を開き、月謝の金額を入れて「保存」を押してください。
+                  </div>
+                )}
+                {missing.length > noFee.length && (
+                  <button className="btn primary" onClick={create}>
+                    残りの{missing.length - noFee.length}家庭の月謝袋を作成
+                  </button>
+                )}
+              </div>
+            </Card>
+          );
+        })()}
         {dateBar}
         <Card title="家庭ごとの状況">
           {bills.length === 0 ? (
@@ -238,8 +260,10 @@ export function Households() {
 function HouseholdModal(props: { h: Household; onClose: () => void; onSave: (h: Household) => void }) {
   const [h, setH] = useState(props.h);
   const set = (p: Partial<Household>) => setH({ ...h, ...p });
+  const dirty = JSON.stringify(h) !== JSON.stringify(props.h);
+  const close = () => (!dirty || confirm('入力した内容が保存されていません。保存せずに閉じますか？')) && props.onClose();
   return (
-    <Modal title={props.h.name ? '家庭の編集' : '家庭の追加'} onClose={props.onClose}>
+    <Modal title={props.h.name ? '家庭の編集' : '家庭の追加'} onClose={close}>
       <div className="row">
         <Field label="家庭名">
           <input type="text" value={h.name} onChange={(e) => set({ name: e.target.value })} placeholder="三浦家" />
@@ -270,6 +294,7 @@ function HouseholdModal(props: { h: Household; onClose: () => void; onSave: (h: 
         </div>
       </Field>
       <Check checked={h.active} onChange={(b) => set({ active: b })} label="在籍中（月謝袋を作成する）" />
+      {dirty && <div className="alert warn">まだ保存されていません。下の「保存」を押してください。</div>}
       <button className="btn primary block" disabled={!h.name.trim()} onClick={() => props.onSave({ ...h, children: h.children.filter((c) => c.name.trim()) })}>
         保存
       </button>
