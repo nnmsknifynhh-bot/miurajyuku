@@ -120,6 +120,22 @@ export function SettingsPage() {
                 <NumInput value={s.fareNoHighway} onChange={(n) => set((x) => void (x.fareNoHighway = n))} />
               </Field>
             </div>
+            <h3>ガソリン代の目安計算（距離 ÷ 燃費 × 単価）</h3>
+            <div className="row">
+              <Field label="燃費（km/L・目安）">
+                <NumInput value={s.gasKmPerL} step={0.1} onChange={(n) => n > 0 && set((x) => void (x.gasKmPerL = n))} />
+              </Field>
+              <Field label="ガソリン単価（円/L）">
+                <NumInput value={s.gasPricePerL} step={0.1} onChange={(n) => n > 0 && set((x) => void (x.gasPricePerL = n, (x.gasPriceAsOf = `${today()} 手入力`)))} />
+              </Field>
+            </div>
+            <div className="muted">
+              単価の基準: {s.gasPriceAsOf}。最新の東京都の平均価格は資源エネルギー庁「石油製品価格調査」（毎週水曜公表）で確認できます:{' '}
+              <a href="https://www.enecho.meti.go.jp/statistics/petroleum_and_lpgas/pl007/" target="_blank" rel="noreferrer">
+                enecho.meti.go.jp
+              </a>
+              。燃費12km/Lは仮の目安です（ミニバンの実燃費はおおむね10〜12km/L、ハイブリッドは17〜20km/L程度）。チームで決めた値に変更してください。計算済みの遠征の金額は、設定を変えても変わりません。
+            </div>
             <Field label="基準車両に乗る指導者の名前（配車表から基準車両を見つけるのに使います）">
               <input type="text" value={s.referencePerson} onChange={(e) => set((x) => void (x.referencePerson = e.target.value))} />
             </Field>

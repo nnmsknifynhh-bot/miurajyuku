@@ -10,6 +10,9 @@ export function defaultSettings(): Settings {
     fareHighwayParent: 1000,
     fareDriver: 0,
     fareNoHighway: 0,
+    gasKmPerL: 12, // 目安（要確認）
+    gasPricePerL: 169.2, // 東京都 レギュラー 2026-11-16（資源エネルギー庁 石油製品価格調査）
+    gasPriceAsOf: '2026年11月16日 東京都 レギュラー平均',
     referencePerson: '先野',
     prepDefault: null, // 要確認
     monthlyFeeDefault: null, // 要確認

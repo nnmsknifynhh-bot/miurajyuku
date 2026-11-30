@@ -15,6 +15,10 @@ export interface Settings {
   fareDriver: number;
   /** 交通費（高速利用なし） */
   fareNoHighway: number;
+  /** ガソリン代の目安計算（距離 ÷ 燃費 × 単価） */
+  gasKmPerL: number;
+  gasPricePerL: number;
+  gasPriceAsOf: string; // 単価の基準（例: 2026-11-16 東京都 レギュラー）
   /** 基準車両に乗る指導者名（例: 先野） */
   referencePerson: string;
   /** 当番準備金の初期値（null = 要確認・毎回入力） */
@@ -80,9 +84,13 @@ export interface Car { id: ID; name: string; riders: Rider[] } // 運転手も r
 
 export interface DriverPayment { id: ID; driverName: string; amountOverride?: number; txId?: ID }
 
+export interface GasCalc { roundTrip: boolean; totalKm: number; kmPerL: number; pricePerL: number; result: number; at: string }
+
 export interface DriverPay {
   refCarId?: ID; // 基準車両
-  distanceKm?: number;
+  distanceKm?: number; // 片道の距離
+  roundTrip?: boolean; // 往復で計算（初期値 true）
+  gasCalc?: GasCalc; // ガソリン代を計算で入れたときの条件（あとで設定を変えても残る）
   gasYen?: number; // 当面は手入力
   tollRoundTripYen?: number;
   confirmed: boolean;

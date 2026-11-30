@@ -4,7 +4,7 @@ import { parseScheduleText } from '../src/lib/scheduleParser';
 import { sampleCarText, sampleData } from '../src/lib/sample';
 import { addTx, balance, editTx, voidTx } from '../src/lib/ledger';
 import { collectFee, createBills, feeDueDate, outstanding } from '../src/lib/fees';
-import { applyScheduleChange, carsFromParsed, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
+import { applyScheduleChange, calcGas, carsFromParsed, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
 import { prepGroups, settlePrep, settleSelfPaid } from '../src/lib/expense';
 import { rosterPeople, parseRoster } from '../src/lib/roster';
 import { holidayName, isWeekendOrHoliday } from '../src/lib/holidays';
@@ -235,4 +235,12 @@ describe('パスコードの入力ゆれ', () => {
     const sealed = await seal(s, { ok: 1 });
     await expect(unsealAny(sealed, '123457')).rejects.toBeTruthy();
   }, 60000);
+});
+
+describe('ガソリン代の目安計算', () => {
+  it('距離÷燃費×単価（往復）', () => {
+    expect(calcGas(42, true, 12, 169.2)).toMatchObject({ totalKm: 84, result: 1184 });
+    expect(calcGas(42, false, 12, 169.2).result).toBe(592);
+    expect(() => calcGas(0, true, 12, 169.2)).toThrow();
+  });
 });

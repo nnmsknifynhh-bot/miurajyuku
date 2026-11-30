@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
-import { collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareStats, handPrep, payDriver, riderFare, ROLE_LABEL, syncDriverPayments } from '../lib/day';
+import { calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareStats, handPrep, payDriver, riderFare, ROLE_LABEL, syncDriverPayments } from '../lib/day';
 import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
-import type { AppData, DayPage as Day, Role } from '../lib/types';
+import type { AppData, DayPage as Day, GasCalc, Role } from '../lib/types';
 import { fmtDate, uid, yen } from '../lib/util';
 
 export function DayPage(props: { id: string }) {
@@ -202,18 +203,22 @@ export function DayPage(props: { id: string }) {
                 ))}
               </select>
             </Field>
+            <GasCalculator day={day} disabled={day.driverPay.confirmed} onApply={(c) => mut((x) => void ((x.driverPay.gasYen = c.result), (x.driverPay.gasCalc = c)), 'ガソリン代に計算結果を入れました')} onDistance={(km, rt) => mut((x) => void ((x.driverPay.distanceKm = km), (x.driverPay.roundTrip = rt)))} />
             <div className="row">
-              <Field label="走行距離（km）">
-                <NumInput value={day.driverPay.distanceKm} step={0.1} onChange={(n) => mut((x) => void (x.driverPay.distanceKm = n))} />
-              </Field>
-              <Field label="ガソリン代（円・手入力）">
-                <NumInput value={day.driverPay.gasYen} onChange={(n) => !day.driverPay.confirmed && mut((x) => void (x.driverPay.gasYen = n))} />
+              <Field label="ガソリン代（円）">
+                <NumInput value={day.driverPay.gasYen} onChange={(n) => !day.driverPay.confirmed && mut((x) => void ((x.driverPay.gasYen = n), (x.driverPay.gasCalc = undefined)))} />
               </Field>
               <Field label="往復高速代（円）">
                 <NumInput value={day.driverPay.tollRoundTripYen} onChange={(n) => !day.driverPay.confirmed && mut((x) => void (x.driverPay.tollRoundTripYen = n))} />
               </Field>
             </div>
-            <div className="muted">ガソリン代の距離別計算式は未確認のため、当面は金額を手入力します。</div>
+            {day.driverPay.gasCalc ? (
+              <div className="muted">
+                計算: {day.driverPay.gasCalc.totalKm}km（{day.driverPay.gasCalc.roundTrip ? '往復' : '片道'}）÷ {day.driverPay.gasCalc.kmPerL}km/L × {day.driverPay.gasCalc.pricePerL}円/L = {yen(day.driverPay.gasCalc.result)}
+              </div>
+            ) : (
+              <div className="muted">ガソリン代は上の計算を使うか、直接入力してください（直接入力が優先）。</div>
+            )}
             {day.driverPay.confirmed ? (
               <div className="row">
                 <div className="alert info" style={{ flex: 1 }}>
@@ -338,5 +343,58 @@ export function DayPage(props: { id: string }) {
         </button>
       </main>
     </>
+  );
+}
+
+function GasCalculator(props: { day: Day; disabled: boolean; onApply: (c: GasCalc) => void; onDistance: (km: number, roundTrip: boolean) => void }) {
+  const { data: d, toast } = useStore();
+  const p = props.day.driverPay;
+  const [kmPerL, setKmPerL] = useState(p.gasCalc?.kmPerL ?? d.settings.gasKmPerL);
+  const [price, setPrice] = useState(p.gasCalc?.pricePerL ?? d.settings.gasPricePerL);
+  const rt = p.roundTrip ?? true;
+  let res: ReturnType<typeof calcGas> | null = null;
+  try {
+    res = p.distanceKm ? calcGas(p.distanceKm, rt, kmPerL, price) : null;
+  } catch {
+    res = null;
+  }
+  return (
+    <div className="car stack">
+      <b>🧮 距離からガソリン代を計算</b>
+      <div className="row">
+        <Field label="遠征先までの距離（片道 km）">
+          <NumInput value={p.distanceKm} step={0.1} onChange={(n) => props.onDistance(n, rt)} />
+        </Field>
+        <div style={{ alignSelf: 'flex-end', flex: 1 }}>
+          <Seg value={rt ? 'rt' : 'ow'} onChange={(v) => props.onDistance(p.distanceKm ?? 0, v === 'rt')} options={[['rt', '往復'], ['ow', '片道']]} />
+        </div>
+      </div>
+      <div className="row">
+        <Field label="燃費（km/L）">
+          <NumInput value={kmPerL} step={0.1} onChange={setKmPerL} />
+        </Field>
+        <Field label="ガソリン単価（円/L）">
+          <NumInput value={price} step={0.1} onChange={setPrice} />
+        </Field>
+      </div>
+      <div className="muted">
+        初期値: 燃費 {d.settings.gasKmPerL}km/L（目安・要確認）、単価 {d.settings.gasPricePerL}円/L（{d.settings.gasPriceAsOf}）。設定画面で変更できます。距離は地図アプリで調べた値を入れてください。
+      </div>
+      {res && (
+        <div className="alert info">
+          {res.totalKm}km ÷ {kmPerL}km/L × {price}円/L ＝ <b>{yen(res.result)}</b>
+        </div>
+      )}
+      <button
+        className="btn"
+        disabled={props.disabled || !res}
+        onClick={() => {
+          if (!res) return toast({ text: '距離を入力してください', err: true });
+          props.onApply({ ...res, at: new Date().toISOString() });
+        }}
+      >
+        この金額をガソリン代に入れる
+      </button>
+    </div>
   );
 }
