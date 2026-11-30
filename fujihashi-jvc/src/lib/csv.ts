@@ -66,8 +66,22 @@ export function expensesCsv(d: AppData): string {
   return toCsv(rows);
 }
 
-export function download(filename: string, content: string | Blob, type = 'text/csv;charset=utf-8') {
+/** スマホ（iPhone など）では共有シートを開き、「ファイルに保存」や Numbers・Excel・LINE などへ渡せるようにする */
+export async function download(filename: string, content: string | Blob, type = 'text/csv;charset=utf-8') {
   const blob = typeof content === 'string' ? new Blob([content], { type }) : content;
+  const mobile = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent + (navigator.maxTouchPoints > 1 ? ' iPad' : ''));
+  if (mobile && typeof navigator.canShare === 'function') {
+    const file = new File([blob], filename, { type: blob.type || type });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return; // 共有シートを閉じただけ
+        // 共有できなかったときは従来どおりのダウンロードへ
+      }
+    }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
