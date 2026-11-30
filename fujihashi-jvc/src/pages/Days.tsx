@@ -30,7 +30,7 @@ export function Days() {
       <TopBar title="活動日（会計ページ）" />
       <main>
         <a className="btn primary" href="#/schedule">
-          📄 当番表（スプレッドシート）を取り込む
+          📄 活動日を登録する
         </a>
         <Card>
           <div className="row" style={{ marginBottom: 8 }}>
@@ -159,7 +159,7 @@ export function ScheduleImport() {
 
   return (
     <>
-      <TopBar title="当番表（予定表）の取り込み" back="/days" />
+      <TopBar title="活動日を登録する" back="/days" />
       <main>
         {!rows && table && map ? (
           <>

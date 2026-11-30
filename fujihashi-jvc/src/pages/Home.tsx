@@ -60,7 +60,7 @@ export function Home() {
               <div className="empty">
                 今月の会計ページはまだありません。
                 <br />
-                <a href="#/schedule">当番表を取り込む</a>
+                <a href="#/schedule">活動日を登録する</a>
               </div>
             ) : (
               <ul className="list">
