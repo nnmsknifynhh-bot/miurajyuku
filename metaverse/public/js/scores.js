@@ -100,8 +100,8 @@
       const real = tab === 'moshi' ? recs.filter(r => !r.past) : recs;
       const g = tab === 'moshi'
         ? chart(real.map(r => ({ label: (r.takenOn || '').slice(5).replace('-', '/') || r.title.slice(0, 4), group: r.grade, v: r.totalDev })), { label: '模試の偏差値', min: 30, max: 75 })
-        : chart(recs.map(r => ({ label: SHORT[r.term] || r.term, group: r.grade, v: tab === 'naishin' && !isJH(r.grade) ? r.sum.average : r.sum.total })), { label: tab === 'naishin' ? '内申の合計' : '定期テストの合計' });
-      if (g) { const w = el('div', 'sr-chart-wrap'); w.append(el('b', null, tab === 'moshi' ? '📈 偏差値（合計）の変化（本番の模試）' : tab === 'naishin' ? '📈 内申の変化' : '📈 合計点の変化')); w.append(g); box.append(w); }
+        : chart(recs.map(r => ({ label: SHORT[r.term] || r.term, group: r.grade, v: tab === 'naishin' ? (!isJH(r.grade) ? r.sum.average : r.sum.total) : (r.sum.total5 ?? r.sum.total) })), { label: tab === 'naishin' ? '内申の合計' : '定期テスト（5教科）の合計' });
+      if (g) { const w = el('div', 'sr-chart-wrap'); w.append(el('b', null, tab === 'moshi' ? '📈 偏差値（合計）の変化（本番の模試）' : tab === 'naishin' ? '📈 内申の変化' : '📈 5教科の合計点の変化')); w.append(g); box.append(w); }
       // 新しいものが上
       const prevOf = (r) => { const i = recs.indexOf(r); for (let k = i - 1; k >= 0; k--) if (recs[k].kind === r.kind && (r.kind !== 'moshi' || recs[k].past === r.past)) return recs[k]; return null; };
       for (const r of [...recs].reverse()) box.append(card(r, prevOf(r)));
@@ -153,11 +153,16 @@
         t.append(tr);
       }
       const ps = prev && prev.sum;
-      const foot = el('tr', 'sr-total'); foot.append(el('td', null, r.kind === 'naishin' ? '合計' : '合計'));
-      const tt = el('td', 'num', fmt(r.sum.total) + (r.kind !== 'naishin' && r.sum.totalMax ? `/${r.sum.totalMax}` : '')); const dd = diffEl(r.sum.total, ps && ps.total); if (dd) tt.append(' ', dd); foot.append(tt);
+      // 定期テスト：合計とアップダウンは、いつも5教科でくらべる（中間は5教科・期末は9教科なので）
+      const five = r.kind === 'teiki' && r.sum.total5 != null;
+      const foot = el('tr', 'sr-total'); foot.append(el('td', null, five ? '5教科の合計' : '合計'));
+      const cur = five ? r.sum.total5 : r.sum.total, curMax = five ? r.sum.total5Max : r.sum.totalMax;
+      const before = ps ? (five ? (ps.total5 ?? null) : ps.total) : null;
+      const tt = el('td', 'num', fmt(cur) + (r.kind !== 'naishin' && curMax ? `/${curMax}` : '')); const dd = diffEl(cur, before); if (dd) tt.append(' ', dd); foot.append(tt);
       foot.append(el('td', 'num', r.kind === 'moshi' ? fmt(r.totalDev) : r.kind === 'teiki' ? (r.rank ? `${r.rank}位${r.rankOf ? `/${r.rankOf}人` : ''}` : '') : ''));
       t.append(foot); c.append(t);
       if (r.kind === 'naishin') c.append(el('p', 'sr-sub', isJH(r.grade) ? `5教科 ${fmt(r.sum.total5)}・9教科 ${fmt(r.sum.total)}` : `評定平均 ${fmt(r.sum.average)}`));
+      if (five && r.sum.count > r.sum.count5) c.append(el('p', 'sr-sub', `${r.sum.count}教科の合計 ${fmt(r.sum.total)}/${r.sum.totalMax}（くらべるのは5教科だけ）`));
       if (r.kind === 'moshi' && r.judges && r.judges.length) c.append(el('p', 'sr-sub', '🏫 ' + r.judges.map(judgeText).join('・')));
       const acts = el('div', 'sr-acts');
       if (data.canEdit) {

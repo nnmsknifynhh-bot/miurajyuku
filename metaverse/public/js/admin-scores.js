@@ -37,7 +37,7 @@
         };
         const td = el('td'); td.append(nb); tr.append(td);
         tr.append(el('td', null, `${s.count}件`), el('td', s.unconfirmed ? 'sr-wait-cell' : null, s.unconfirmed ? `⏳ ${s.unconfirmed}件` : '–'));
-        tr.append(el('td', null, s.last ? `${KIND[s.last.kind]}：${title(s.last)}（合計 ${s.last.sum.total ?? '–'}）` : 'まだありません'));
+        tr.append(el('td', null, s.last ? `${KIND[s.last.kind]}：${title(s.last)}（${s.last.kind === 'teiki' && s.last.sum.total5 != null ? `5教科 ${s.last.sum.total5}` : `合計 ${s.last.sum.total ?? '–'}`}）` : 'まだありません'));
         t.append(tr);
       }
       if (!list.length) { const tr = el('tr'); const td = el('td', 'empty', '該当する生徒がいません'); td.colSpan = 5; tr.append(td); t.append(tr); }

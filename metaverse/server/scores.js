@@ -210,7 +210,10 @@ function summarize(kind, data, grade) {
     return { total: vals.length ? sum : null, total5: isJH(grade) && s5.length ? s5.reduce((a, s) => a + s.value, 0) : null, average: vals.length ? Math.round(sum / vals.length * 10) / 10 : null, count: vals.length };
   }
   const sc = ss.filter(s => s.score != null);
-  return { total: sc.length ? Math.round(sc.reduce((a, s) => a + s.score, 0) * 10) / 10 : null, totalMax: sc.length ? sc.reduce((a, s) => a + (s.max || 100), 0) : null, count: sc.length };
+  // 5教科（国・社・数・理・英）だけの合計：中間（5教科）と期末（9教科）をくらべるときは、これでそろえる
+  const s5 = sc.filter(s => ['国語', '社会', '数学', '理科', '英語'].includes(s.name));
+  return { total: sc.length ? Math.round(sc.reduce((a, s) => a + s.score, 0) * 10) / 10 : null, totalMax: sc.length ? sc.reduce((a, s) => a + (s.max || 100), 0) : null, count: sc.length,
+    total5: s5.length ? Math.round(s5.reduce((a, s) => a + s.score, 0) * 10) / 10 : null, total5Max: s5.length ? s5.reduce((a, s) => a + (s.max || 100), 0) : null, count5: s5.length };
 }
 const TERM_ORDER = { '1mid': 1, '1end': 2, '2mid': 3, '2end': 4, final: 5, 1: 1, 2: 2, 3: 3 };
 function view(r) {

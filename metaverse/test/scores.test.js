@@ -48,6 +48,12 @@ test('定期テスト：生徒が入れる（合計は自動）。同じテス�
   d = (await http('GET', '/api/scores', null, stu)).data.records;
   assert.deepEqual(d.map(x => x.term), ['1end', '2mid'], 'テストの順にならぶ');
   assert.equal(d[0].confirmed, true); assert.equal(d[0].createdByStaff, true);
+  // 期末は9教科：くらべるための5教科の合計も出る
+  r = await http('POST', '/api/scores', { kind: 'teiki', grade: '中2', term: '2end', subjects: [...S5([80, 80, 80, 80, 80]), ...['音楽', '美術', '保健体育', '技術家庭'].map(name => ({ name, score: 50 }))] }, stu);
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const e9 = (await http('GET', '/api/scores', null, stu)).data.records.find(x => x.term === '2end');
+  assert.equal(e9.sum.total, 600); assert.equal(e9.sum.totalMax, 900);
+  assert.equal(e9.sum.total5, 400); assert.equal(e9.sum.total5Max, 500); assert.equal(e9.sum.count5, 5);
 });
 
 test('内申（学期ごと・9教科）と模試（本番・過去問はいくつでも。偏差値・判定）', async () => {
