@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AppData } from '../lib/types';
 import { emptyData, migrate } from '../lib/defaults';
 import { sampleData } from '../lib/sample';
-import { clearAll, kvGet, newSession, normPass, saveVault, unsealAny, VAULT_KEY, type Sealed, type Session, requestPersistence } from '../lib/vault';
+import { archiveVault, clearAll, kvGet, listSaved, newSession, normPass, saveVault, unsealAny, VAULT_KEY, type Sealed, type Session, requestPersistence } from '../lib/vault';
 import { Check, Field } from '../components/ui';
 
 const FAIL_KEY = 'jvc-fail';
@@ -37,6 +37,7 @@ export function Setup(props: { onDone: (d: AppData, s: Session) => void }) {
     const d = sample ? sampleData() : emptyData();
     if (name.trim()) d.settings.recorderName = name.trim();
     const s = await newSession(a);
+    await archiveVault('初期設定の前'); // 前のデータがあれば上書きせず退避
     await saveVault(s, d);
     await requestPersistence();
     props.onDone(d, s);
@@ -92,7 +93,22 @@ export function Unlock(props: { onDone: (d: AppData, s: Session) => void; onRese
       setBusy(false);
       return setErr(`保存データを読み込めません（${e instanceof Error ? e.message : e}）。プライベートブラウズ（シークレット）では使えません`);
     }
-    if (!sealed) return props.onReset();
+    if (!sealed) {
+      // 現在のデータが無い場合は、自動保存・退避データの中から新しい順に開ける物を探す
+      const found = await listSaved();
+      for (const f of found) {
+        try {
+          const o = await unsealAny<AppData>(f.sealed, p);
+          setFail({ n: 0, until: 0 });
+          return props.onDone(migrate(o.data), o.session);
+        } catch {
+          /* 次へ */
+        }
+      }
+      if (!found.length) return props.onReset();
+      setBusy(false);
+      return setErr('パスコードが違います');
+    }
     let opened: { data: AppData; session: Session };
     try {
       opened = await unsealAny<AppData>(sealed, p);
@@ -151,12 +167,13 @@ export function Unlock(props: { onDone: (d: AppData, s: Session) => void; onRese
             className="btn danger"
             disabled={confirmText !== '消去'}
             onClick={async () => {
-              await clearAll();
+              await archiveVault('パスコードを忘れてやり直す前');
+              await clearAll(true);
               setFail({ n: 0, until: 0 });
               props.onReset();
             }}
           >
-            データを消去して最初からやり直す
+            最初からやり直す（今のデータは端末内に退避）
           </button>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppData } from './lib/types';
-import { kvGet, VAULT_KEY, type Session } from './lib/vault';
+import { kvGet, listSaved, VAULT_KEY, type Session } from './lib/vault';
 import { Setup, Unlock } from './pages/Lock';
 import { StoreProvider, useStore } from './store';
 import { useHash } from './components/ui';
@@ -13,17 +13,36 @@ import { Fees, Households } from './pages/Fees';
 import { Ledger } from './pages/Ledger';
 import { SettingsPage } from './pages/Settings';
 
-type Phase = { k: 'loading' } | { k: 'setup' } | { k: 'locked' } | { k: 'open'; data: AppData; session: Session };
+type Phase = { k: 'loading' } | { k: 'error'; msg: string } | { k: 'setup' } | { k: 'locked' } | { k: 'open'; data: AppData; session: Session };
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>({ k: 'loading' });
   useEffect(() => {
-    kvGet(VAULT_KEY)
-      .then((v) => setPhase(v ? { k: 'locked' } : { k: 'setup' }))
-      .catch(() => setPhase({ k: 'setup' }));
+    // 読み込みに失敗したときは初期設定に進まない（上書き防止）
+    const load = (tries: number) =>
+      kvGet(VAULT_KEY)
+        .then(async (v) => {
+          if (v) return setPhase({ k: 'locked' });
+          // 現在のデータが無くても、自動保存などが残っていればロック画面から探せるようにする
+          const others = await listSaved().catch(() => []);
+          setPhase(others.length ? { k: 'locked' } : { k: 'setup' });
+        })
+        .catch((e) => (tries > 0 ? setTimeout(() => load(tries - 1), 800) : setPhase({ k: 'error', msg: e instanceof Error ? e.message : String(e) })));
+    load(3);
   }, []);
   const onLock = useCallback(() => setPhase({ k: 'locked' }), []);
   if (phase.k === 'loading') return <div className="lock muted">読み込み中…</div>;
+  if (phase.k === 'error')
+    return (
+      <div className="lock">
+        <h1>⚠️ 読み込みエラー</h1>
+        <div className="alert bad">保存データを読み込めませんでした（{phase.msg}）。データは消えていません。</div>
+        <button className="btn primary block" onClick={() => location.reload()}>
+          再読み込み
+        </button>
+        <p className="muted">直らない場合は、アプリを完全に閉じてから開き直してください。プライベートブラウズ（シークレットモード）では使えません。</p>
+      </div>
+    );
   if (phase.k === 'setup') return <Setup onDone={(data, session) => setPhase({ k: 'open', data, session })} />;
   if (phase.k === 'locked') return <Unlock onDone={(data, session) => setPhase({ k: 'open', data, session })} onReset={() => setPhase({ k: 'setup' })} />;
   return (

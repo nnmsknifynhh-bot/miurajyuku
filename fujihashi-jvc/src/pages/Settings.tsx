@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field, NumInput, Seg, TopBar } from '../components/ui';
 import { migrate, startFresh } from '../lib/defaults';
-import { clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
+import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
 import { download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
 import { sampleData } from '../lib/sample';
 import { currentFiscal } from '../lib/ledger';
@@ -206,6 +206,8 @@ export function SettingsPage() {
           </div>
         </Card>
 
+        <FindOld />
+
         <Card title="年度締め">
           <div className="stack">
             <div className="muted">締め済み: {s.closedThrough ?? 'なし'}（現在 {fiscal.fy}年度）。締めると出納帳CSVとバックアップを保存し、その年度の取引を修正・取り消しできなくします。</div>
@@ -227,6 +229,7 @@ export function SettingsPage() {
               onClick={async () => {
                 if (!confirm('名簿・会計ページ・経費・月謝・出納帳・レシート画像をすべて消して、本番用に空の状態から始めます。パスコードと設定（チーム名・会計係名・交通費の金額など）は残ります。よろしいですか？')) return;
                 if (prompt('実行する場合は「本番開始」と入力してください') !== '本番開始') return;
+                await archiveVault('サンプルを消す前');
                 for (const k of await kvKeys(IMG_PREFIX)) await kvDel(k);
                 replaceAll(startFresh(d));
                 toast('サンプルを消しました。月謝 → 名簿 から部員を登録してください');
@@ -246,5 +249,80 @@ export function SettingsPage() {
         </Card>
       </main>
     </>
+  );
+}
+
+interface Hit { key: string; label: string; at?: string; data: AppData; summary: string }
+
+/** 端末内の自動保存・退避データから以前の状態に戻す */
+function FindOld() {
+  const { data: cur, replaceAll, toast } = useStore();
+  const [pass, setPass] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [locked, setLocked] = useState(0);
+  const summary = (x: AppData) =>
+    `活動日${x.days.length}・家庭${x.households.length}・月謝袋${x.bills.length}・取引${x.txs.length}件`;
+  const search = async () => {
+    setBusy(true);
+    const out: Hit[] = [];
+    let ng = 0;
+    for (const f of await listSaved()) {
+      try {
+        const { data } = await unsealAny<unknown>(f.sealed, pass);
+        const m = migrate(data);
+        out.push({ key: f.key, label: f.label, at: f.at, data: m, summary: summary(m) });
+      } catch {
+        ng++;
+      }
+    }
+    setHits(out);
+    setLocked(ng);
+    setBusy(false);
+  };
+  return (
+    <Card title="🔎 以前のデータを探す">
+      <div className="stack">
+        <div className="muted">
+          この端末には、毎日の自動保存（14日分）と、初期設定のやり直しの前に退避したデータが残っています。入力したはずのデータが見当たらない場合は、そのときのパスコードを入れて探してください。今のデータ: {summary(cur)}
+        </div>
+        <div className="row">
+          <input type="password" value={pass} placeholder="そのときのパスコード" onChange={(e) => setPass(e.target.value)} style={{ flex: 1, minWidth: 140 }} autoComplete="off" />
+          <button className="btn" disabled={!pass || busy} onClick={search}>
+            {busy ? '探しています…' : '探す'}
+          </button>
+        </div>
+        {hits && (
+          <>
+            {hits.length === 0 && <div className="alert warn">このパスコードで開けるデータは見つかりませんでした。</div>}
+            {locked > 0 && <div className="muted">ほかに、別のパスコードで保存されたデータが {locked} 件あります。</div>}
+            <ul className="list">
+              {hits.map((h) => (
+                <li key={h.key}>
+                  <div className="main">
+                    <div className="title">{h.label}</div>
+                    <div className="meta">
+                      {h.at ? `保存 ${new Date(h.at).toLocaleString('ja-JP')}・` : ''}
+                      {h.summary}
+                    </div>
+                  </div>
+                  <button
+                    className="btn small"
+                    onClick={async () => {
+                      if (!confirm(`「${h.label}」（${h.summary}）に戻します。今のデータは端末内に退避するので、あとからこの画面で戻せます。よろしいですか？`)) return;
+                      await archiveVault('以前のデータに戻す前');
+                      replaceAll(h.data);
+                      toast('以前のデータに戻しました');
+                    }}
+                  >
+                    これに戻す
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </Card>
   );
 }

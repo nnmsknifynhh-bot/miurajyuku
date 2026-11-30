@@ -3,7 +3,7 @@ const DB = 'jvc-kaikei';
 const STORE = 'kv';
 const ITER = 310_000;
 
-export interface Sealed { v: 1; salt: string; iv: string; data: string; iter: number }
+export interface Sealed { v: 1; salt: string; iv: string; data: string; iter: number; at?: string }
 
 const b64 = (b: ArrayBuffer | Uint8Array) => {
   const u = new Uint8Array(b);
@@ -85,11 +85,43 @@ export async function unseal<T>(sealed: Sealed, passcode: string): Promise<{ dat
 export const VAULT_KEY = 'vault';
 export const VAULT_PREV_KEY = 'vault.prev';
 
+export const SNAP_PREFIX = 'snap:'; // 毎日の自動保存（14日分）
+export const ARCHIVE_PREFIX = 'archive:'; // 初期設定・やり直しの前に退避したデータ（自動では消さない）
+
 export async function saveVault(s: Session, data: unknown) {
-  const sealed = await seal(s, data);
+  const sealed = { ...(await seal(s, data)), at: new Date().toISOString() };
   const cur = await kvGet<Sealed>(VAULT_KEY);
   if (cur) await kvSet(VAULT_PREV_KEY, cur); // 1世代前を保持
   await kvSet(VAULT_KEY, sealed);
+  // その日の最後の状態を自動保存し、古いものは14日分だけ残す
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await kvSet(SNAP_PREFIX + day, sealed);
+  const snaps = (await kvKeys(SNAP_PREFIX)).sort();
+  for (const k of snaps.slice(0, Math.max(0, snaps.length - 14))) await kvDel(k);
+}
+
+/** 今の保存データを上書きされない場所へ退避（初期設定のやり直し・全消去の前） */
+export async function archiveVault(reason: string) {
+  const cur = await kvGet<Sealed>(VAULT_KEY);
+  if (cur) await kvSet(`${ARCHIVE_PREFIX}${new Date().toISOString()}`, { ...cur, reason });
+  return !!cur;
+}
+
+export interface FoundData { key: string; label: string; at?: string; sealed: Sealed }
+
+/** 端末内にある保存データ（現在・1つ前・自動保存・退避）の一覧 */
+export async function listSaved(): Promise<FoundData[]> {
+  const out: FoundData[] = [];
+  const add = async (key: string, label: string) => {
+    const v = await kvGet<Sealed & { at?: string; reason?: string }>(key);
+    if (v) out.push({ key, label: v.reason ? `${label}（${v.reason}）` : label, at: v.at, sealed: v });
+  };
+  await add(VAULT_KEY, '現在のデータ');
+  await add(VAULT_PREV_KEY, '1つ前の保存');
+  for (const k of (await kvKeys(SNAP_PREFIX)).sort().reverse()) await add(k, `自動保存 ${k.slice(SNAP_PREFIX.length)}`);
+  for (const k of (await kvKeys(ARCHIVE_PREFIX)).sort().reverse()) await add(k, `退避したデータ ${new Date(k.slice(ARCHIVE_PREFIX.length)).toLocaleString('ja-JP')}`);
+  return out;
 }
 
 export async function requestPersistence() {
@@ -148,7 +180,12 @@ export async function importImages(s: Session, imgs: Record<string, { type: stri
   for (const [id, v] of Object.entries(imgs)) await saveImage(s, id, unb64(v.data).buffer as ArrayBuffer, v.type);
 }
 
-export async function clearAll() {
+/** 全消去。keepArchive=true なら退避データは残す */
+export async function clearAll(keepArchive = false) {
+  if (keepArchive) {
+    for (const k of await kvKeys()) if (!String(k).startsWith(ARCHIVE_PREFIX)) await kvDel(k);
+    return;
+  }
   const db = await openDb();
   return new Promise<void>((res, rej) => {
     const tx = db.transaction(STORE, 'readwrite');
