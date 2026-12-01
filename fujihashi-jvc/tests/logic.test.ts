@@ -109,7 +109,7 @@ describe('配車表と交通費', () => {
     const r = carsFromParsed(parseCarSplit(txt, BASE), [], s.referencePerson, coachNames(s));
     expect(r.cars.map((c) => c.name)).toEqual(['三浦車', '見上車', '自車']);
     expect(r.cars[0].riders[0]).toMatchObject({ name: '三浦母', role: 'driver' });
-    expect(r.cars[0].riders[1]).toMatchObject({ name: '春日', role: 'coach', amountOverride: 0 });
+    expect(r.cars[0].riders[1]).toMatchObject({ name: '春日さん', role: 'coach', amountOverride: 0 });
     expect(r.refCarId).toBe(r.cars[1].id);
     expect(r.cars[2].selfDrive).toBe(true);
     expect(r.cars[2].riders.every((x) => x.amountOverride === 0 && x.role !== 'driver')).toBe(true);

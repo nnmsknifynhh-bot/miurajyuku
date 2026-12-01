@@ -13,6 +13,12 @@ export function coachNames(s: Pick<Settings, 'coaches' | 'referencePerson'>): st
   return [...new Set(splitNames(`${s.coaches ?? ''}、${s.referencePerson ?? ''}`))];
 }
 
+/** 指導者は「咲乃さん」のように さん を付けて表示する */
+function coachLabel(name: string): string {
+  const base = name.replace(/(が)?同乗$/, '').replace(/(さん|コーチ|先生|監督)$/, '');
+  return `${base}さん`;
+}
+
 /** 「咲乃、春日さん」のように複数書かれていても1人ずつに分ける */
 function splitNames(text: string): string[] {
   return text.split(/[、,，・\/／\s]+/).map((x) => x.trim().replace(/(さん|コーチ|先生|監督)$/, '')).filter(Boolean);
@@ -223,7 +229,7 @@ export function carsFromParsed(r: CarSplitResult, people: RosterPerson[], refere
       if (selfDrive) {
         // 自車: 交通費なし。運転手も「運転手への支払い」の対象にしない
         const role: Role = isCoach(p.name) ? 'coach' : p.kind === 'adult' || p.isDriver ? 'parent' : p.kind === 'child' ? 'player' : 'other';
-        const x = role === 'coach' ? { id: uid('r_'), name: p.name, role } : makeRider(p.name, role, people, issues, c.name, p.kind);
+        const x = role === 'coach' ? { id: uid('r_'), name: coachLabel(p.name), role } : makeRider(p.name, role, people, issues, c.name, p.kind);
         riders.push({ ...x, amountOverride: 0 });
         continue;
       }
@@ -232,7 +238,7 @@ export function carsFromParsed(r: CarSplitResult, people: RosterPerson[], refere
         continue;
       }
       if (isCoach(p.name)) {
-        riders.push({ id: uid('r_'), name: p.name.replace(/(が)?同乗$/, '').replace(/コーチ$/, ''), role: 'coach', amountOverride: 0 });
+        riders.push({ id: uid('r_'), name: coachLabel(p.name), role: 'coach', amountOverride: 0 });
         continue;
       }
       const k = p.kind;
