@@ -109,6 +109,7 @@ export interface Activity {
   cars: Car[];
   carSource?: string;
   driverPay: DriverPay;
+  giftHanded?: boolean; // 手土産を渡したか
 }
 
 export interface DayPage {

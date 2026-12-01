@@ -306,6 +306,22 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
           </button>
         </form>
         )}
+        {/* 手土産: 渡したかどうかだけを記録 */}
+        <div className="duty-row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--line)' }}>
+          <span style={{ flex: 1 }}>🎁 手土産</span>
+          {a.giftHanded ? (
+            <>
+              <span className="chip ok">渡した ✓</span>
+              <button className="btn small" onClick={() => mut((x) => void (x.giftHanded = false))}>
+                取消
+              </button>
+            </>
+          ) : (
+            <button className="pay" onClick={() => mut((x) => void (x.giftHanded = true))}>
+              渡した
+            </button>
+          )}
+        </div>
       </Card>
 
       <Card title={`🚗 配車と交通費${suffix}`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
