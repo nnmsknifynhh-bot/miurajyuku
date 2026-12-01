@@ -103,10 +103,10 @@ describe('配車表と交通費', () => {
     expect(r.cars[1].riders[0]).toMatchObject({ name: '佐藤父', role: 'driver' });
     expect(r.issues.join()).toContain('重複');
   });
-  it('高速利用の集金お知らせ文（締切は前日・集金先は当番）', () => {
+  it('高速利用の集金お知らせ文（締切は前日・集金先は会計係）', () => {
     const a = newActivity('清原南', '');
-    addDuty(a, '中山', null);
-    const t = fareNotice(sampleData().settings, '2026-10-25', a);
+    addDuty(a, '飯塚', null);
+    const t = fareNotice({ ...sampleData().settings, recorderName: '中山' }, '2026-10-25', a);
     expect(t).toContain('🚘10/25(日)清原南遠征');
     expect(t).toContain('【10/24(土)まで】');
     expect(t).toContain('を中山までよろしくお願い致します');

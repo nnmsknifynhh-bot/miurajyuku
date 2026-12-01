@@ -557,7 +557,7 @@ function FareNotice({ text }: { text: string }) {
       </div>
       <textarea value={value} rows={9} onChange={(e) => setEdited(e.target.value)} style={{ width: '100%', fontSize: 16 }} />
       <div className="muted" style={{ margin: '4px 0 8px' }}>
-        締切は活動日の前日、集金先は当番の名前です。送る前に自由に書き換えられます。
+        締切は活動日の前日、集金先は会計係（設定で変更）です。送る前に自由に書き換えられます。
         {edited !== null && (
           <button className="btn small" style={{ marginLeft: 6 }} onClick={() => setEdited(null)}>
             元に戻す

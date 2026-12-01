@@ -377,7 +377,8 @@ export function describeChange(c: ScheduleChange): string {
 /** 高速利用の集金お知らせ（LINEに貼り付ける文章） */
 export function fareNotice(s: Settings, date: string, act: Activity): string {
   const event = act.name ? (/(遠征|杯|大会|試合|練習|交流戦|リーグ)$/.test(act.name) ? act.name : `${act.name}遠征`) : '遠征';
-  const collector = act.duties.find((x) => !x.cancelled && x.name.trim())?.name.trim() || '（集金担当）';
+  // 集金先は会計係（設定の「会計係（出納帳の記録者名）」）
+  const collector = s.recorderName?.trim() || '会計係';
   const p = s.fareHighwayPlayer;
   const q = s.fareHighwayParent;
   const amount = p === q ? `1人(運転手は除く)${p.toLocaleString()}円` : `選手${p.toLocaleString()}円・保護者${q.toLocaleString()}円(運転手は除く)`;
