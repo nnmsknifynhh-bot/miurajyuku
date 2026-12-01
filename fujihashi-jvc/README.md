@@ -31,12 +31,15 @@ npm run dev        # http://localhost:5173 を開く
 npm test           # 計算ルールのテスト
 ```
 
-### 公開してスマホで使う（無料・Netlify）
-1. https://app.netlify.com に GitHub でログインし、「Add new project」→「Import an existing project」→ `miurajyuku` を選びます。
-2. **Base directory** に `fujihashi-jvc`、**Branch** に `claude/fujihashi-jvc-accounting-app-ab6q53` を設定して Deploy します。
-3. 表示された `https://〇〇.netlify.app` をスマホで開き、「ホーム画面に追加」します。
+### 公開してスマホで使う（無料・GitHub Pages）
+ブランチ `claude/fujihashi-jvc-accounting-app-ab6q53` にプッシュすると、GitHub Actions がテスト・ビルドして `gh-pages` ブランチに公開します（公開回数の上限なし）。
+1. 初回だけ、GitHub のリポジトリ `miurajyuku` →「Settings」→「Pages」→ Source を **Deploy from a branch**、Branch を **gh-pages / (root)** にして Save します。
+2. `https://nnmsknifynhh-bot.github.io/miurajyuku/` をスマホで開き、「ホーム画面に追加」します。
+3. 以前の Netlify 版のデータを使う場合は、Netlify 版の「設定 → バックアップ」で保存し、新しいURLの「設定 → バックアップから復元」で読み込みます（データはURLごとに端末内に保存されるため）。
 
-外部の有料サービスは使っていないため、**費用はかかりません**（Netlify の無料プランで公開できます）。
+Netlify（無料プランは月20回ほどで公開が止まります）でも従来どおり公開できます（Base directory `fujihashi-jvc`）。
+
+外部の有料サービスは使っていないため、**費用はかかりません**（GitHub Pages で無料で公開できます）。
 
 ## 動作確認の手順（サンプルデータ）
 

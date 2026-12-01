@@ -1,0 +1,47 @@
+# 藤橋JVC 会計アプリを GitHub Pages に公開（公開回数の上限なし・無料）
+# 公開先: https://nnmsknifynhh-bot.github.io/miurajyuku/
+# 初回だけ: リポジトリの Settings → Pages → Source を「Deploy from a branch」、Branch を「gh-pages / (root)」にする
+name: fujihashi-jvc を GitHub Pages に公開
+
+on:
+  push:
+    branches: [claude/fujihashi-jvc-accounting-app-ab6q53]
+    paths: ['fujihashi-jvc/**', '.github/workflows/fujihashi-jvc-pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fujihashi-jvc-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fujihashi-jvc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: fujihashi-jvc/package-lock.json
+      - run: npm ci
+      - name: テスト
+        run: npm test
+      - name: ビルド
+        run: npm run build
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+          COMMIT_REF: ${{ github.sha }}
+      - name: gh-pages ブランチへ公開
+        working-directory: fujihashi-jvc/dist
+        run: |
+          touch .nojekyll
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "deploy ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
