@@ -2,7 +2,7 @@ import type { Activity, AppData, Car, DayPage, Rider, Role, Settings } from './t
 import { addTx, AppError } from './ledger';
 import { classify, compact, matchPeople, type CarSplitResult, type RosterPerson } from './carParser';
 import type { ScheduleItem } from './scheduleParser';
-import { fmtDate, nowIso, today, uid } from './util';
+import { addDays, fmtDate, nowIso, today, uid } from './util';
 
 export const ROLE_LABEL: Record<Role, string> = { driver: '運転手', player: '選手', parent: '帯同保護者', coach: '指導者（0円）', other: 'その他（要確認）' };
 /** 会計ページの配車欄（1行表示）用の短い名前 */
@@ -372,4 +372,14 @@ export function describeChange(c: ScheduleChange): string {
     case 'missingActivity':
       return `${fmtDate(c.date)} の「${c.label}」が当番表にありません（要確認メモを追加）`;
   }
+}
+
+/** 高速利用の集金お知らせ（LINEに貼り付ける文章） */
+export function fareNotice(s: Settings, date: string, act: Activity): string {
+  const event = act.name ? (/(遠征|杯|大会|試合|練習|交流戦|リーグ)$/.test(act.name) ? act.name : `${act.name}遠征`) : '遠征';
+  const collector = act.duties.find((x) => !x.cancelled && x.name.trim())?.name.trim() || '（集金担当）';
+  const p = s.fareHighwayPlayer;
+  const q = s.fareHighwayParent;
+  const amount = p === q ? `1人(運転手は除く)${p.toLocaleString()}円` : `選手${p.toLocaleString()}円・保護者${q.toLocaleString()}円(運転手は除く)`;
+  return ['お疲れさまです！', '', `🚘${fmtDate(date)}${event}`, '', '高速使用しますので、', `【${fmtDate(addDays(date, -1))}まで】`, `に${amount}を${collector}までよろしくお願い致します🙇🏻‍♀️`].join('\n');
 }

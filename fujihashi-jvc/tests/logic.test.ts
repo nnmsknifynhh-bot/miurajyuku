@@ -5,7 +5,7 @@ import { parseScheduleText } from '../src/lib/scheduleParser';
 import { sampleCarText, sampleData } from '../src/lib/sample';
 import { addTx, balance, editTx, voidTx } from '../src/lib/ledger';
 import { collectFee, createBills, feeDueDate, outstanding } from '../src/lib/fees';
-import { addDuty, applyScheduleChange, calcGas, carsFromParsed, coachNames, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
+import { addDuty, applyScheduleChange, calcGas, carsFromParsed, coachNames, collectFare, defaultFare, diffSchedule, driverBase, fareNotice, fareStats, handPrep, newActivity, payDriver, syncDriverPayments } from '../src/lib/day';
 import { prepGroups, settlePrep, settleSelfPaid } from '../src/lib/expense';
 import { rosterPeople, parseRoster } from '../src/lib/roster';
 import { holidayName, isWeekendOrHoliday } from '../src/lib/holidays';
@@ -102,6 +102,14 @@ describe('配車表と交通費', () => {
     expect(c0).toEqual(['三浦母:driver', '三浦 ゆい:player', '田中 はな:player', '田中 こころ:player', '田中母:parent']);
     expect(r.cars[1].riders[0]).toMatchObject({ name: '佐藤父', role: 'driver' });
     expect(r.issues.join()).toContain('重複');
+  });
+  it('高速利用の集金お知らせ文（締切は前日・集金先は当番）', () => {
+    const a = newActivity('清原南', '');
+    addDuty(a, '中山', null);
+    const t = fareNotice(sampleData().settings, '2026-10-25', a);
+    expect(t).toContain('🚘10/25(日)清原南遠征');
+    expect(t).toContain('【10/24(土)まで】');
+    expect(t).toContain('を中山までよろしくお願い致します');
   });
   it('【三浦車】形式: 先頭が運転手・指導者は0円・咲乃さんの車が基準車両・【自車】は交通費なし', () => {
     const txt = '【三浦車】\n三浦母、春日さん、るいと、しんげん\n\n【見上車】\n見上母、咲乃さん、はるた、はると\n\n【自車】\n新屋父\n椛島母、がくと、あつし\n鈴木母(父)、ゆいと';

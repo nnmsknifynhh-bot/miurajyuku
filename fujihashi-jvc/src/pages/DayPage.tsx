@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
-import { actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -317,6 +317,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
               {a.usesHighway === null ? '⚠️ 高速利用が未確認のため集金額は未確定です' : a.usesHighway ? `選手 ${yen(s.fareHighwayPlayer)}・帯同保護者 ${yen(s.fareHighwayParent)}・運転手 ${yen(s.fareDriver)}` : s.fareNoHighway > 0 ? `高速なし: 集金 ${yen(s.fareNoHighway)}` : '高速なし: 集金はありません（運転手への支払いのみ）'}。
             </div>
           </div>
+          {a.usesHighway === true && <FareNotice text={fareNotice(s, day.date, a)} />}
           {a.cars.length > 0 && !noCollect && (
             <div className="grid2">
               <div className="card stat">
@@ -522,6 +523,55 @@ function GasCalculator(props: { act: Activity; disabled: boolean; onApply: (c: G
       >
         この金額をガソリン代に入れる
       </button>
+    </div>
+  );
+}
+
+/** 高速利用の集金お知らせ: 文章を確認・編集して、コピーまたはLINEで送る */
+function FareNotice({ text }: { text: string }) {
+  const { toast } = useStore();
+  const [edited, setEdited] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const value = edited ?? text;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast({ text: 'コピーしました。LINEに貼り付けてください' });
+    } catch {
+      toast({ text: 'コピーできませんでした。文章を長押しして選択してください', err: true });
+    }
+  };
+  if (!open)
+    return (
+      <button className="btn block" onClick={() => setOpen(true)}>
+        📣 集金のお知らせ文（LINE用）を作る
+      </button>
+    );
+  return (
+    <div className="card" style={{ padding: 12 }}>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+        <b>📣 集金のお知らせ（LINE用）</b>
+        <button className="btn small" onClick={() => setOpen(false)}>
+          閉じる
+        </button>
+      </div>
+      <textarea value={value} rows={9} onChange={(e) => setEdited(e.target.value)} style={{ width: '100%', fontSize: 16 }} />
+      <div className="muted" style={{ margin: '4px 0 8px' }}>
+        締切は活動日の前日、集金先は当番の名前です。送る前に自由に書き換えられます。
+        {edited !== null && (
+          <button className="btn small" style={{ marginLeft: 6 }} onClick={() => setEdited(null)}>
+            元に戻す
+          </button>
+        )}
+      </div>
+      <div className="row">
+        <button className="btn primary" style={{ flex: 1 }} onClick={copy}>
+          📋 コピー
+        </button>
+        <a className="btn" style={{ flex: 1, textAlign: 'center' }} href={`https://line.me/R/share?text=${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer">
+          LINEで送る
+        </a>
+      </div>
     </div>
   );
 }
