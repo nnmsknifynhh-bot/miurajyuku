@@ -168,7 +168,7 @@ export function SettingsPage() {
                   ['distributionMonthEnd', '配布した月の末日'],
                 ]}
               />
-              <div className="muted" style={{ marginTop: 4 }}>例: 11月30日に12月分を配布 → 「対象月の末日」なら12/31、「配布した月の末日」なら11/30。作成済みの月謝袋は個別に変更できます。</div>
+              <div className="muted" style={{ marginTop: 4 }}>例: 12月分 → 「配布した月の末日」なら11/30（前月末締切）、「対象月の末日」なら12/31。作成済みの月謝袋は個別に変更できます。</div>
             </div>
           </div>
         </Card>

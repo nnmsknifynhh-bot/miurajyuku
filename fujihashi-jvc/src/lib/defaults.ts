@@ -1,5 +1,5 @@
 import type { Activity, AppData, Settings } from './types';
-import { uid } from './util';
+import { addMonths, monthEnd, uid } from './util';
 
 export function defaultSettings(): Settings {
   return {
@@ -17,7 +17,7 @@ export function defaultSettings(): Settings {
     coaches: '春日、咲乃',
     prepDefault: null, // 要確認
     monthlyFeeDefault: null, // 要確認
-    feeDueRule: 'targetMonthEnd', // 要確認
+    feeDueRule: 'distributionMonthEnd', // 前月末に翌月分を締め切る（例: 11/30 締切で12月分）
     autoLockMinutes: 5,
   };
 }
@@ -54,6 +54,14 @@ export function migrate(raw: unknown): AppData {
   const out = { ...emptyData(), ...d } as AppData;
   out.settings = { ...defaultSettings(), ...d.settings };
   if (out.settings.referencePerson === '先野') out.settings.referencePerson = '咲乃'; // 旧サンプルの初期値
+  // 月謝は前月末が締切（11/30 に12月分）。旧初期値「対象月の末日」で作った期限を1か月前に直す（1回だけ）
+  if (!out.settings.feeDueFixed) {
+    if (out.settings.feeDueRule === 'targetMonthEnd') {
+      out.settings.feeDueRule = 'distributionMonthEnd';
+      for (const b of out.bills) if (b.dueDate === monthEnd(b.month)) b.dueDate = monthEnd(addMonths(b.month, -1));
+    }
+    out.settings.feeDueFixed = true;
+  }
   return out;
 }
 

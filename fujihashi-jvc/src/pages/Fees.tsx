@@ -9,8 +9,11 @@ import { addDays, addMonths, fmtDate, monthOf, today, uid, yen } from '../lib/ut
 
 export function Fees() {
   const { data: d, update, toast } = useStore();
-  const [month, setMonth] = useState(addMonths(monthOf(today()), 0));
-  const [distDate, setDistDate] = useState(addDays(`${month}-01`, -1));
+  // 月謝は前月末が締切（12月中に集めるのは1月分）なので、最初は翌月分を表示
+  const [month, setMonth] = useState(addMonths(monthOf(today()), 1));
+  // 配布日の初期値: 締切の月（前月）なら今日、そうでなければ前月1日
+  const distFor = (m: string) => (monthOf(today()) === addMonths(m, -1) ? today() : `${addMonths(m, -1)}-01`);
+  const [distDate, setDistDate] = useState(distFor(month));
   const [date, , dateBar] = useRecordDate();
   const bills = d.bills.filter((b) => b.month === month);
   const hh = (id: string) => d.households.find((h) => h.id === id);
@@ -18,7 +21,7 @@ export function Fees() {
   const got = bills.reduce((a, b) => a + collected(b), 0);
   const changeMonth = (m: string) => {
     setMonth(m);
-    setDistDate(addDays(`${m}-01`, -1));
+    setDistDate(distFor(m));
   };
   const create = () =>
     update(

@@ -29,6 +29,7 @@ export interface Settings {
   monthlyFeeDefault: number | null;
   /** 月謝の回収期限ルール（要確認のため選択式） */
   feeDueRule: DueRule;
+  feeDueFixed?: boolean; // 月謝の期限ルールを前月末に直したか（移行用）
   autoLockMinutes: number;
   closedThrough?: string;
 }

@@ -200,9 +200,9 @@ describe('月謝（家庭単位）', () => {
     expect(r.missing).toHaveLength(3); // 金額は要確認
     d.households.forEach((h) => (h.monthlyFee = 2000 * h.children.length));
     createBills(d, '2027-02', '2027-01-31');
-    expect(d.bills[0].dueDate).toBe('2027-02-28');
-    d.settings.feeDueRule = 'distributionMonthEnd';
-    expect(feeDueDate(d, '2027-03')).toBe('2027-02-28');
+    expect(d.bills[0].dueDate).toBe('2027-01-31'); // 2月分は前月末（1/31）締切
+    d.settings.feeDueRule = 'targetMonthEnd';
+    expect(feeDueDate(d, '2027-03')).toBe('2027-03-31');
     const b = d.bills[1];
     collectFee(d, b.id, 2000);
     expect(outstanding(b)).toBe(2000);
