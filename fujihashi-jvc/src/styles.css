@@ -136,3 +136,10 @@ table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
 input[type=date], input[type=month] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; text-align: left; display: block; }
 input[type=date]::-webkit-date-and-time-value { text-align: left; }
 label.field > * { min-width: 0; max-width: 100%; }
+
+/* 会計ページ: 活動名・会場を1行、当番は 名前・金額・渡した・取消 を1行に */
+.compact-row { flex-wrap: nowrap; gap: 8px; }
+.compact-row > .field { flex: 1 1 0; min-width: 0; }
+.duty-row, .list > li.duty-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.duty-row input[type=text], .duty-row input[type=number], .duty-row input[inputmode] { min-height: 38px; padding: 6px 8px; }
+.duty-row .btn, .duty-row .pay { flex: none; white-space: nowrap; }

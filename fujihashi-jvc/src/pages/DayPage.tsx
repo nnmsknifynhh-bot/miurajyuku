@@ -184,7 +184,7 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
             const a = newActivity();
             if (mutDay((x) => void x.activities.push(a), '活動を追加しました')) go(`/day/${day.id}/${a.id}`);
           }}>
-            ＋ この日に別の活動（チーム）を追加
+            ＋ この日に別の活動を追加
           </button>
         )}
       </main>
@@ -209,38 +209,36 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
   const st = fareStats(s, a);
   const base = driverBase(a);
   const dup = duplicateIssues(a.cars);
+  // 同じ日に活動が1つだけなら見出しに活動名を繰り返さない
+  const suffix = day.activities.length > 1 ? `（${actLabel(a)}）` : '';
   const add = () => {
-    if (mut((x) => addDuty(x, newDuty, s.prepDefault), `${newDuty} を当番に追加しました`)) setNewDuty('');
+    if (mut((x) => addDuty(x, newDuty, s.prepDefault), `${newDuty} を当番に登録しました`)) setNewDuty('');
   };
 
   return (
     <section className="stack" id={`act-${a.id}`} style={{ scrollMarginTop: 70 }}>
       <Card title={`🏐 ${actLabel(a)}`} right={props.canDelete && <button className="btn small danger" onClick={props.onDelete}>削除</button>}>
-        <div className="row">
-          <Field label="チーム" style={{ maxWidth: 90 }}>
-            <input type="text" value={a.team} placeholder="A/B" onChange={(e) => mut((x) => void (x.team = e.target.value.toUpperCase()))} />
-          </Field>
+        <div className="row compact-row">
           <Field label="活動名">
             <input type="text" value={a.name} className={!a.name || a.name.includes('要確認') ? 'needs' : ''} onChange={(e) => mut((x) => void (x.name = e.target.value))} />
           </Field>
+          <Field label="会場">
+            <input type="text" value={a.venue} className={a.venue.includes('要確認') ? 'needs' : ''} onChange={(e) => mut((x) => void (x.venue = e.target.value))} />
+          </Field>
         </div>
-        <Field label="会場">
-          <input type="text" value={a.venue} className={a.venue.includes('要確認') ? 'needs' : ''} onChange={(e) => mut((x) => void (x.venue = e.target.value))} />
-        </Field>
       </Card>
 
-      <Card title={`🙋 当番と準備金（${actLabel(a)}）`}>
-        {a.duties.length === 0 && <div className="muted">当番は未登録です</div>}
+      <Card title={`🙋 当番と準備金${suffix}`}>
         <ul className="list">
           {a.duties.map((du) => (
-            <li key={du.id} style={{ flexWrap: 'wrap', opacity: du.cancelled ? 0.55 : 1 }}>
-              <input type="text" value={du.name} className={!du.name || du.name.includes('要確認') ? 'needs' : ''} style={{ flex: 1, minWidth: 110 }} disabled={!!du.handedTxId} onChange={(e) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.name = e.target.value))} />
-              <div style={{ width: 110 }}>
+            <li key={du.id} className="duty-row" style={{ opacity: du.cancelled ? 0.55 : 1 }}>
+              <input type="text" value={du.name} className={!du.name || du.name.includes('要確認') ? 'needs' : ''} style={{ flex: 1, minWidth: 0 }} disabled={!!du.handedTxId} onChange={(e) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.name = e.target.value))} />
+              <div style={{ width: 96, flex: 'none' }}>
                 {du.handedTxId ? (
                   <Amt v={d.txs.find((t) => t.id === du.handedTxId)?.amount ?? 0} />
                 ) : (
                   <div className={du.amount === null ? 'needs' : ''} style={{ borderRadius: 10 }}>
-                    <NumInput value={du.amount ?? undefined} placeholder="金額 要確認" onChange={(n) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.amount = n))} />
+                    <NumInput value={du.amount ?? undefined} placeholder="金額" onChange={(n) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.amount = n))} />
                   </div>
                 )}
               </div>
@@ -290,22 +288,25 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
             </li>
           ))}
         </ul>
+        {/* 当番は基本1人。いない（または取消した）ときだけ入力欄を出す */}
+        {a.duties.every((x) => x.cancelled) && (
         <form
-          className="row"
-          style={{ marginTop: 8 }}
+          className="duty-row"
+          style={{ marginTop: a.duties.length ? 8 : 0 }}
           onSubmit={(e) => {
             e.preventDefault();
             add();
           }}
         >
-          <input type="text" value={newDuty} placeholder="当番の名前（例: 田中母）" style={{ flex: 1, minWidth: 140 }} onChange={(e) => setNewDuty(e.target.value)} enterKeyHint="done" />
+          <input type="text" value={newDuty} placeholder="当番の名前（例: 田中母）" style={{ flex: 1, minWidth: 0 }} onChange={(e) => setNewDuty(e.target.value)} enterKeyHint="done" />
           <button className="btn small primary" type="submit" disabled={!newDuty.trim()}>
-            ＋ 当番を追加
+            登録
           </button>
         </form>
+        )}
       </Card>
 
-      <Card title={`🚗 配車と交通費（${actLabel(a)}）`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
+      <Card title={`🚗 配車と交通費${suffix}`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
         <div className="stack">
           <div>
             <div className="muted" style={{ marginBottom: 4 }}>高速道路の利用</div>
