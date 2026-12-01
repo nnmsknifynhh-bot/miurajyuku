@@ -5,7 +5,7 @@ import { collectFee, collected, createBills, feeDueDate, outstanding } from '../
 import { parseRoster } from '../lib/roster';
 import { voidTx } from '../lib/ledger';
 import type { Household } from '../lib/types';
-import { addDays, addMonths, fmtDate, monthOf, today, uid, yen } from '../lib/util';
+import { addMonths, fmtDate, monthOf, today, uid, yen } from '../lib/util';
 
 export function Fees() {
   const { data: d, update, toast } = useStore();
