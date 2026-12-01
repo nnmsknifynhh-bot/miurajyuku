@@ -67,6 +67,22 @@ export function Fees() {
               </button>
             </div>
             <div className="muted">在籍中の家庭ぶん作成します（作成済みの家庭は変わりません）。回収期限のルールは設定で変更できます（要確認事項）。</div>
+            {bills.length > 0 && (
+              <button
+                className="btn small danger"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => {
+                  const del = bills.filter((b) => b.collections.length === 0);
+                  const kept = bills.length - del.length;
+                  if (!del.length) return toast({ text: '回収済みの記録がある月謝袋は削除できません（出納帳で取り消してから）', err: true });
+                  if (!confirm(`${Number(month.slice(5))}月分の月謝袋 ${del.length}件を削除しますか？${kept ? `\n（回収記録がある ${kept}件は残します）` : ''}`)) return;
+                  const ids = new Set(del.map((b) => b.id));
+                  update((x) => void (x.bills = x.bills.filter((b) => !ids.has(b.id))), `${Number(month.slice(5))}月分の月謝袋を${del.length}件削除しました`);
+                }}
+              >
+                🗑 {Number(month.slice(5))}月分の月謝袋を削除
+              </button>
+            )}
           </div>
         </Card>
         {(() => {
