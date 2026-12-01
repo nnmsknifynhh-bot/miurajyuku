@@ -137,7 +137,7 @@ export function SettingsPage() {
               </a>
               。燃費12km/Lは仮の目安です（ミニバンの実燃費はおおむね10〜12km/L、ハイブリッドは17〜20km/L程度）。チームで決めた値に変更してください。計算済みの遠征の金額は、設定を変えても変わりません。
             </div>
-            <Field label="基準車両に乗る指導者の名前（配車表から基準車両を見つけるのに使います）">
+            <Field label="基準車両に乗る指導者の名前（1人。例: 咲乃）">
               <input type="text" value={s.referencePerson} onChange={(e) => set((x) => void (x.referencePerson = e.target.value))} />
             </Field>
             <Field label="指導者の名前（「、」区切り。配車表に載っていても交通費は0円）">

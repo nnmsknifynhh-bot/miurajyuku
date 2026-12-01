@@ -8,7 +8,12 @@ export const ROLE_LABEL: Record<Role, string> = { driver: '運転手', player: '
 
 /** 設定の「指導者の名前」を配列に */
 export function coachNames(s: Pick<Settings, 'coaches' | 'referencePerson'>): string[] {
-  return [...new Set([...(s.coaches ?? '').split(/[、,，\s]+/), s.referencePerson ?? ''].map((x) => x.trim().replace(/(さん|コーチ|先生|監督)$/, '')).filter(Boolean))];
+  return [...new Set(splitNames(`${s.coaches ?? ''}、${s.referencePerson ?? ''}`))];
+}
+
+/** 「咲乃、春日さん」のように複数書かれていても1人ずつに分ける */
+function splitNames(text: string): string[] {
+  return text.split(/[、,，・\/／\s]+/).map((x) => x.trim().replace(/(さん|コーチ|先生|監督)$/, '')).filter(Boolean);
 }
 
 export function newDay(date: string): DayPage {
@@ -199,8 +204,10 @@ export interface CarDraftResult { cars: Car[]; issues: string[]; date?: string; 
 export function carsFromParsed(r: CarSplitResult, people: RosterPerson[], referencePerson = '', coaches: string[] = []): CarDraftResult {
   const issues: string[] = [];
   let refCarId: string | undefined;
-  const ref = referencePerson.replace(/(さん|コーチ|先生|監督)$/, '');
-  const coachList = [...new Set([...coaches, ref].filter(Boolean))];
+  // 基準の指導者欄に複数の名前が書かれていても、先頭の人の車を基準車両にする
+  const refs = splitNames(referencePerson);
+  const ref = refs[0] ?? '';
+  const coachList = [...new Set([...coaches, ...refs].filter(Boolean))];
   const isCoach = (name: string) => coachList.some((c) => compact(name).includes(compact(c)));
   const cars: Car[] = r.cars.map((c) => {
     const riders: Rider[] = [];
