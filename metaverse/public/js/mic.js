@@ -39,7 +39,7 @@
     NotReadableError: () => 'ほかのアプリ（FaceTime・通話・録音・別のタブなど）がマイクを使っています。そのアプリを閉じてから、もう一度ためしてください。',
     AbortError: () => HINT.NotReadableError(),
     OverconstrainedError: () => 'この端末のマイクの設定が合いませんでした。もう一度ためしてください。',
-    SecurityError: () => '安全のため、マイクが止められています（画面の制限・プライバシーの設定）。',
+    SecurityError: () => 'ブラウザの安全のしくみで止まりました。アプリ（ブラウザ）を一度とじて開き直し、もう一度ためしてください。それでも出るときは、この画面の写真を先生に送ってください。',
     InsecureContext: () => '安全な接続（https）で開いてください。',
     NoMediaDevices: () => 'この端末のバージョンでは、ホーム画面のアプリからマイクが使えません。Safari で開いてください。',
     'service-not-allowed': () => 'ホーム画面のアプリでは、iPad・iPhone の仕組み（OS の制限）で、この聞き取りが使えません。Safari で開くと使えます。',

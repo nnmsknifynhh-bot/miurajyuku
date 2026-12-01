@@ -33,6 +33,8 @@ app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', [
     "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:",
     "media-src 'self' blob:", `connect-src 'self' ws://${req.headers.host} wss://${req.headers.host} ${livekit.cspSources().join(' ')} ${speechCsp()}`.trim(), "font-src 'self'", "object-src 'none'",
+    // 音声の採点（Microsoft）のしくみが、タイマー用の小さな Worker を data: で作る。古い iPad の Safari は、許していないと SecurityError で止まる
+    "worker-src 'self' data: blob:", "child-src 'self' data: blob:",
     "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '));
   res.setHeader('X-Content-Type-Options', 'nosniff');
