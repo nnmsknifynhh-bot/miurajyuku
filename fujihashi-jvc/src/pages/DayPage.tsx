@@ -233,7 +233,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
       <Card title={`🙋 当番と準備金${suffix}`}>
         <ul className="list">
           {a.duties.map((du) => (
-            <li key={du.id} className="duty-row" style={{ opacity: du.cancelled ? 0.55 : 1, flexWrap: 'wrap' }}>
+            <li key={du.id} className="duty-row" style={{ opacity: du.cancelled ? 0.55 : 1 }}>
               <input type="text" value={du.name} className={!du.name || du.name.includes('要確認') ? 'needs' : ''} style={{ flex: 1, minWidth: '5em' }} disabled={!!du.handedTxId} onChange={(e) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.name = e.target.value))} />
               <div style={{ width: 96, flex: 'none' }}>
                 {du.handedTxId ? (
@@ -261,30 +261,6 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                   >
                     取消
                   </button>
-                  {day.activities.length > 1 && (
-                    <select
-                      value=""
-                      aria-label="別の活動へ移動"
-                      style={{ width: 'auto', minHeight: 32, padding: '2px 6px', fontSize: 13, marginLeft: 'auto' }}
-                      onChange={(e) => {
-                        const to = e.target.value;
-                        if (!to) return;
-                        mut((x, dd) => {
-                          const target = dd.activities.find((y) => y.id === to)!;
-                          const moving = x.duties.find((y) => y.id === du.id)!;
-                          x.duties = x.duties.filter((y) => y.id !== du.id);
-                          target.duties.push(moving);
-                        }, `${du.name} を移動しました`);
-                      }}
-                    >
-                      <option value="">移動…</option>
-                      {day.activities.filter((o) => o.id !== a.id).map((o) => (
-                        <option key={o.id} value={o.id}>
-                          → {actLabel(o)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                 </>
               )}
             </li>
