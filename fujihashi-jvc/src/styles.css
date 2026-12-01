@@ -151,3 +151,4 @@ label.field > * { min-width: 0; max-width: 100%; }
 .fare-row .act, .rider.compact.fare-row .chip.act { flex: none; width: 52px; padding-left: 0; padding-right: 0; text-align: center; }
 .fare-row .pay.act { min-height: 36px; border-radius: 10px; font-size: 13px; }
 .fare-row .icon-slot { flex: none; width: 32px; }
+.simple-row select.role { flex: none; width: 6.5em; max-width: none; }

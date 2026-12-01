@@ -207,6 +207,8 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
     );
   };
   const st = fareStats(s, a);
+  // 高速なし（集金0円）で集金記録もなければ、配車欄は名前と分類だけにする
+  const noCollect = a.usesHighway === false && st.expected === 0 && !a.cars.some((c) => c.riders.some((r) => r.txId));
   const base = driverBase(a);
   const dup = duplicateIssues(a.cars);
   // 同じ日に活動が1つだけなら見出しに活動名を繰り返さない
@@ -306,91 +308,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
         )}
       </Card>
 
-      <Card title={`🚗 配車と交通費${suffix}`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
-        <div className="stack">
-          <div>
-            <div className="muted" style={{ marginBottom: 4 }}>高速道路の利用</div>
-            <Seg<'yes' | 'no' | 'unknown'> value={a.usesHighway === null ? 'unknown' : a.usesHighway ? 'yes' : 'no'} onChange={(v) => mut((x) => void (x.usesHighway = v === 'unknown' ? null : v === 'yes'))} options={[['yes', 'あり'], ['no', 'なし'], ['unknown', '要確認']]} />
-            <div className="muted" style={{ marginTop: 4 }}>
-              {a.usesHighway === null ? '⚠️ 高速利用が未確認のため集金額は未確定です' : a.usesHighway ? `選手 ${yen(s.fareHighwayPlayer)}・帯同保護者 ${yen(s.fareHighwayParent)}・運転手 ${yen(s.fareDriver)}` : `高速なし: 集金 ${yen(s.fareNoHighway)}`}。遠征でない活動は「なし」で0円になります。
-            </div>
-          </div>
-          {a.cars.length > 0 && (
-            <div className="grid2">
-              <div className="card stat">
-                <div className="label">集金済み</div>
-                <div className="val in">{yen(st.got)}</div>
-                <div className="muted">予定 {yen(st.expected)}</div>
-              </div>
-              <div className="card stat">
-                <div className="label">未集金 {st.unpaid.length}名</div>
-                <div className="val out">{yen(st.expected - st.got)}</div>
-                {st.unknown.length > 0 && <div className="chip warn">金額要確認 {st.unknown.length}名</div>}
-              </div>
-            </div>
-          )}
-          {dup.map((m) => (
-            <div key={m} className="alert bad">⚠️ {m}（どちらかを削除してください）</div>
-          ))}
-          {a.cars.length === 0 && <div className="muted">配車は未登録です（遠征の場合は「配車表を取り込む」からLINEの文章を貼り付け）。</div>}
-          {a.cars.map((car) => (
-            <div className="car" key={car.id}>
-              <div className="car-head">
-                <input type="text" value={car.name} style={{ flex: 1, fontWeight: 700 }} onChange={(e) => mut((x) => void (x.cars.find((c) => c.id === car.id)!.name = e.target.value))} aria-label="車の名前" />
-                {a.driverPay.refCarId === car.id && <span className="chip info">基準車両</span>}
-                {car.selfDrive && <span className="chip">自車・交通費なし</span>}
-                <button className="btn small danger" disabled={car.riders.some((r) => r.txId)} onClick={() => confirm(`${car.name} を削除しますか？`) && mut((x) => void (x.cars = x.cars.filter((c) => c.id !== car.id)))}>
-                  削除
-                </button>
-              </div>
-              {car.riders.map((r) => {
-                const fare = riderFare(s, a, r);
-                const setR = (fn: (y: typeof r) => void) => mut((x) => fn(x.cars.find((c) => c.id === car.id)!.riders.find((y) => y.id === r.id)!));
-                return (
-                  <div className="rider compact fare-row" key={r.id}>
-                    <input type="text" className="nm" value={r.name} disabled={!!r.txId} onChange={(e) => setR((y) => void (y.name = e.target.value))} />
-                    <select value={r.role} disabled={!!r.txId} className={`role ${r.role === 'other' ? 'needs' : ''}`} onChange={(e) => setR((y) => void (y.role = e.target.value as Role))}>
-                      {(Object.keys(ROLE_SHORT) as Role[]).map((k) => (
-                        <option key={k} value={k}>
-                          {ROLE_SHORT[k]}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="amt-in" title="個別の金額（空欄で規定額）">
-                      <NumInput value={r.amountOverride} placeholder={defaultFare(s, a, r.role) === null ? '要確認' : String(defaultFare(s, a, r.role))} onChange={(n) => setR((y) => void (y.amountOverride = n))} />
-                    </div>
-                    {r.txId ? (
-                      <span className="chip ok act" title={`集金済 ${fmtDate(d.txs.find((t) => t.id === r.txId)?.date)}`}>済</span>
-                    ) : fare === null ? (
-                      <span className="chip warn act">確認</span>
-                    ) : fare > 0 ? (
-                      <button className="pay act" onClick={() => withUndo(`${r.name} から ${yen(fare)} 集金しました`, (x) => collectFare(x, day.id, a.id, r.id, date).id)}>
-                        集金
-                      </button>
-                    ) : (
-                      <span className="chip act">0円</span>
-                    )}
-                    {r.txId ? (
-                      <span className="icon-slot" aria-hidden />
-                    ) : (
-                      <button className="icon-btn" aria-label="削除" onClick={() => mut((x) => void (x.cars.find((c) => c.id === car.id)!.riders = x.cars.find((c) => c.id === car.id)!.riders.filter((y) => y.id !== r.id)))}>
-                        🗑
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-              <button className="btn small" style={{ marginTop: 6 }} onClick={() => mut((x) => void x.cars.find((c) => c.id === car.id)!.riders.push({ id: uid('r_'), name: '', role: 'player' }))}>
-                ＋ メンバー
-              </button>
-            </div>
-          ))}
-          <button className="btn" onClick={() => mut((x) => void x.cars.push({ id: uid('car_'), name: `車${x.cars.length + 1}`, riders: [{ id: uid('r_'), name: '', role: 'driver' }] }))}>
-            ＋ 車を追加
-          </button>
-        </div>
-      </Card>
-
+      {/* 運転手への支払いを先に（高速なしの遠征では、これが主な精算） */}
       {a.cars.length > 0 && (
         <Card title={`⛽ 運転手への交通費${suffix}（遠征後に現金で）`}>
           <div className="stack">
@@ -464,6 +382,94 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
           </div>
         </Card>
       )}
+
+      <Card title={`🚗 配車と交通費${suffix}`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
+        <div className="stack">
+          <div>
+            <div className="muted" style={{ marginBottom: 4 }}>高速道路の利用</div>
+            <Seg<'yes' | 'no' | 'unknown'> value={a.usesHighway === null ? 'unknown' : a.usesHighway ? 'yes' : 'no'} onChange={(v) => mut((x) => void (x.usesHighway = v === 'unknown' ? null : v === 'yes'))} options={[['yes', 'あり'], ['no', 'なし'], ['unknown', '要確認']]} />
+            <div className="muted" style={{ marginTop: 4 }}>
+              {a.usesHighway === null ? '⚠️ 高速利用が未確認のため集金額は未確定です' : a.usesHighway ? `選手 ${yen(s.fareHighwayPlayer)}・帯同保護者 ${yen(s.fareHighwayParent)}・運転手 ${yen(s.fareDriver)}` : s.fareNoHighway > 0 ? `高速なし: 集金 ${yen(s.fareNoHighway)}` : '高速なし: 集金はありません（運転手への支払いのみ）'}。
+            </div>
+          </div>
+          {a.cars.length > 0 && !noCollect && (
+            <div className="grid2">
+              <div className="card stat">
+                <div className="label">集金済み</div>
+                <div className="val in">{yen(st.got)}</div>
+                <div className="muted">予定 {yen(st.expected)}</div>
+              </div>
+              <div className="card stat">
+                <div className="label">未集金 {st.unpaid.length}名</div>
+                <div className="val out">{yen(st.expected - st.got)}</div>
+                {st.unknown.length > 0 && <div className="chip warn">金額要確認 {st.unknown.length}名</div>}
+              </div>
+            </div>
+          )}
+          {dup.map((m) => (
+            <div key={m} className="alert bad">⚠️ {m}（どちらかを削除してください）</div>
+          ))}
+          {a.cars.length === 0 && <div className="muted">配車は未登録です（遠征の場合は「配車表を取り込む」からLINEの文章を貼り付け）。</div>}
+          {a.cars.map((car) => (
+            <div className="car" key={car.id}>
+              <div className="car-head">
+                <input type="text" value={car.name} style={{ flex: 1, fontWeight: 700 }} onChange={(e) => mut((x) => void (x.cars.find((c) => c.id === car.id)!.name = e.target.value))} aria-label="車の名前" />
+                {a.driverPay.refCarId === car.id && <span className="chip info">基準車両</span>}
+                {car.selfDrive && <span className="chip">自車・交通費なし</span>}
+                <button className="btn small danger" disabled={car.riders.some((r) => r.txId)} onClick={() => confirm(`${car.name} を削除しますか？`) && mut((x) => void (x.cars = x.cars.filter((c) => c.id !== car.id)))}>
+                  削除
+                </button>
+              </div>
+              {car.riders.map((r) => {
+                const fare = riderFare(s, a, r);
+                const setR = (fn: (y: typeof r) => void) => mut((x) => fn(x.cars.find((c) => c.id === car.id)!.riders.find((y) => y.id === r.id)!));
+                return (
+                  <div className={`rider compact${noCollect ? ' simple-row' : ' fare-row'}`} key={r.id}>
+                    <input type="text" className="nm" value={r.name} disabled={!!r.txId} onChange={(e) => setR((y) => void (y.name = e.target.value))} />
+                    <select value={r.role} disabled={!!r.txId} className={`role ${r.role === 'other' ? 'needs' : ''}`} onChange={(e) => setR((y) => void (y.role = e.target.value as Role))}>
+                      {(Object.keys(ROLE_SHORT) as Role[]).map((k) => (
+                        <option key={k} value={k}>
+                          {ROLE_SHORT[k]}
+                        </option>
+                      ))}
+                    </select>
+                    {!noCollect && (
+                    <div className="amt-in" title="個別の金額（空欄で規定額）">
+                      <NumInput value={r.amountOverride} placeholder={defaultFare(s, a, r.role) === null ? '要確認' : String(defaultFare(s, a, r.role))} onChange={(n) => setR((y) => void (y.amountOverride = n))} />
+                    </div>
+                    )}
+                    {noCollect ? null : r.txId ? (
+                      <span className="chip ok act" title={`集金済 ${fmtDate(d.txs.find((t) => t.id === r.txId)?.date)}`}>済</span>
+                    ) : fare === null ? (
+                      <span className="chip warn act">確認</span>
+                    ) : fare > 0 ? (
+                      <button className="pay act" onClick={() => withUndo(`${r.name} から ${yen(fare)} 集金しました`, (x) => collectFare(x, day.id, a.id, r.id, date).id)}>
+                        集金
+                      </button>
+                    ) : (
+                      <span className="chip act">0円</span>
+                    )}
+                    {r.txId ? (
+                      <span className="icon-slot" aria-hidden />
+                    ) : (
+                      <button className="icon-btn" aria-label="削除" onClick={() => mut((x) => void (x.cars.find((c) => c.id === car.id)!.riders = x.cars.find((c) => c.id === car.id)!.riders.filter((y) => y.id !== r.id)))}>
+                        🗑
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button className="btn small" style={{ marginTop: 6 }} onClick={() => mut((x) => void x.cars.find((c) => c.id === car.id)!.riders.push({ id: uid('r_'), name: '', role: 'player' }))}>
+                ＋ メンバー
+              </button>
+            </div>
+          ))}
+          <button className="btn" onClick={() => mut((x) => void x.cars.push({ id: uid('car_'), name: `車${x.cars.length + 1}`, riders: [{ id: uid('r_'), name: '', role: 'driver' }] }))}>
+            ＋ 車を追加
+          </button>
+        </div>
+      </Card>
+
     </section>
   );
 }
