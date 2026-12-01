@@ -308,81 +308,6 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
         )}
       </Card>
 
-      {/* 運転手への支払いを先に（高速なしの遠征では、これが主な精算） */}
-      {a.cars.length > 0 && (
-        <Card title={`⛽ 運転手への交通費${suffix}（遠征後に現金で）`}>
-          <div className="stack">
-            <Field label={`基準車両（${s.referencePerson}さんが乗った車）`}>
-              <select value={a.driverPay.refCarId ?? ''} className={a.driverPay.refCarId ? '' : 'needs'} disabled={a.driverPay.confirmed} onChange={(e) => mut((x) => void (x.driverPay.refCarId = e.target.value || undefined))}>
-                <option value="">要確認（選んでください）</option>
-                {a.cars.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <GasCalculator act={a} disabled={a.driverPay.confirmed} onApply={(c) => mut((x) => void ((x.driverPay.gasYen = c.result), (x.driverPay.gasCalc = c)), 'ガソリン代に計算結果を入れました')} onDistance={(km, rt) => mut((x) => void ((x.driverPay.distanceKm = km), (x.driverPay.roundTrip = rt)))} />
-            <div className="row">
-              <Field label="ガソリン代（円）">
-                <NumInput value={a.driverPay.gasYen} onChange={(n) => !a.driverPay.confirmed && mut((x) => void ((x.driverPay.gasYen = n), (x.driverPay.gasCalc = undefined)))} />
-              </Field>
-              <Field label="往復高速代（円）">
-                <NumInput value={a.driverPay.tollRoundTripYen} onChange={(n) => !a.driverPay.confirmed && mut((x) => void (x.driverPay.tollRoundTripYen = n))} />
-              </Field>
-            </div>
-            {a.driverPay.gasCalc && (
-              <div className="muted">
-                計算: {a.driverPay.gasCalc.totalKm}km（{a.driverPay.gasCalc.roundTrip ? '往復' : '片道'}）÷ {a.driverPay.gasCalc.kmPerL}km/L × {a.driverPay.gasCalc.pricePerL}円/L = {yen(a.driverPay.gasCalc.result)}
-              </div>
-            )}
-            {a.driverPay.confirmed ? (
-              <div className="row">
-                <div className="alert info" style={{ flex: 1 }}>
-                  確定: 1人あたり {yen(base ?? 0)}（ガソリン {yen(a.driverPay.gasYen)} ＋ 高速 {yen(a.driverPay.tollRoundTripYen ?? 0)}）
-                </div>
-                <button className="btn small" disabled={a.driverPay.payments.some((p) => p.txId)} onClick={() => mut((x) => void (x.driverPay.confirmed = false))}>
-                  確定解除
-                </button>
-              </div>
-            ) : (
-              <button className="btn primary" disabled={a.driverPay.gasYen === undefined || !a.driverPay.refCarId} onClick={() => mut((x) => void (x.driverPay.confirmed = true), 'ガソリン代・高速代を確定しました')}>
-                基準車両の金額を確定
-              </button>
-            )}
-            <ul className="list">
-              {a.driverPay.payments.map((p) => {
-                const amt = p.amountOverride ?? base;
-                return (
-                  <li key={p.id}>
-                    <div className="main">
-                      <div className="title">{p.driverName}</div>
-                      <div className="meta">{p.amountOverride !== undefined ? '個別金額' : '基準車両と同額'}</div>
-                    </div>
-                    {!p.txId && (
-                      <div style={{ width: 96 }}>
-                        <NumInput value={p.amountOverride} placeholder={base === null ? '未確定' : String(base)} onChange={(n) => mut((x) => void (x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride = n))} />
-                      </div>
-                    )}
-                    {p.txId ? (
-                      <span className="chip ok">
-                        支払済 {fmtDate(d.txs.find((t) => t.id === p.txId)?.date)} {yen(d.txs.find((t) => t.id === p.txId)?.amount)}
-                      </span>
-                    ) : amt === null ? (
-                      <span className="chip warn">未確定</span>
-                    ) : (
-                      <button className="pay" onClick={() => withUndo(`${p.driverName} へ ${yen(amt)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
-                        支払う
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        </Card>
-      )}
-
       <Card title={`🚗 配車と交通費${suffix}`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
         <div className="stack">
           <div>
@@ -470,6 +395,80 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
         </div>
       </Card>
 
+
+      {a.cars.length > 0 && (
+        <Card title={`⛽ 運転手への交通費${suffix}（遠征後に現金で）`}>
+          <div className="stack">
+            <Field label={`基準車両（${s.referencePerson}さんが乗った車）`}>
+              <select value={a.driverPay.refCarId ?? ''} className={a.driverPay.refCarId ? '' : 'needs'} disabled={a.driverPay.confirmed} onChange={(e) => mut((x) => void (x.driverPay.refCarId = e.target.value || undefined))}>
+                <option value="">要確認（選んでください）</option>
+                {a.cars.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <GasCalculator act={a} disabled={a.driverPay.confirmed} onApply={(c) => mut((x) => void ((x.driverPay.gasYen = c.result), (x.driverPay.gasCalc = c)), 'ガソリン代に計算結果を入れました')} onDistance={(km, rt) => mut((x) => void ((x.driverPay.distanceKm = km), (x.driverPay.roundTrip = rt)))} />
+            <div className="row">
+              <Field label="ガソリン代（円）">
+                <NumInput value={a.driverPay.gasYen} onChange={(n) => !a.driverPay.confirmed && mut((x) => void ((x.driverPay.gasYen = n), (x.driverPay.gasCalc = undefined)))} />
+              </Field>
+              <Field label="往復高速代（円）">
+                <NumInput value={a.driverPay.tollRoundTripYen} onChange={(n) => !a.driverPay.confirmed && mut((x) => void (x.driverPay.tollRoundTripYen = n))} />
+              </Field>
+            </div>
+            {a.driverPay.gasCalc && (
+              <div className="muted">
+                計算: {a.driverPay.gasCalc.totalKm}km（{a.driverPay.gasCalc.roundTrip ? '往復' : '片道'}）÷ {a.driverPay.gasCalc.kmPerL}km/L × {a.driverPay.gasCalc.pricePerL}円/L = {yen(a.driverPay.gasCalc.result)}
+              </div>
+            )}
+            {a.driverPay.confirmed ? (
+              <div className="row">
+                <div className="alert info" style={{ flex: 1 }}>
+                  確定: 1人あたり {yen(base ?? 0)}（ガソリン {yen(a.driverPay.gasYen)} ＋ 高速 {yen(a.driverPay.tollRoundTripYen ?? 0)}）
+                </div>
+                <button className="btn small" disabled={a.driverPay.payments.some((p) => p.txId)} onClick={() => mut((x) => void (x.driverPay.confirmed = false))}>
+                  確定解除
+                </button>
+              </div>
+            ) : (
+              <button className="btn primary" disabled={a.driverPay.gasYen === undefined || !a.driverPay.refCarId} onClick={() => mut((x) => void (x.driverPay.confirmed = true), 'ガソリン代・高速代を確定しました')}>
+                基準車両の金額を確定
+              </button>
+            )}
+            <ul className="list">
+              {a.driverPay.payments.map((p) => {
+                const amt = p.amountOverride ?? base;
+                return (
+                  <li key={p.id}>
+                    <div className="main">
+                      <div className="title">{p.driverName}</div>
+                      <div className="meta">{p.amountOverride !== undefined ? '個別金額' : '基準車両と同額'}</div>
+                    </div>
+                    {!p.txId && (
+                      <div style={{ width: 96 }}>
+                        <NumInput value={p.amountOverride} placeholder={base === null ? '未確定' : String(base)} onChange={(n) => mut((x) => void (x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride = n))} />
+                      </div>
+                    )}
+                    {p.txId ? (
+                      <span className="chip ok">
+                        支払済 {fmtDate(d.txs.find((t) => t.id === p.txId)?.date)} {yen(d.txs.find((t) => t.id === p.txId)?.amount)}
+                      </span>
+                    ) : amt === null ? (
+                      <span className="chip warn">未確定</span>
+                    ) : (
+                      <button className="pay" onClick={() => withUndo(`${p.driverName} へ ${yen(amt)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
+                        支払う
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </Card>
+      )}
     </section>
   );
 }
