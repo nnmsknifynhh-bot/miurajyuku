@@ -97,16 +97,16 @@ export function CarImport(props: { dayId: string; actId: string }) {
                   </label>
                 </div>
                 {car.riders.map((r) => (
-                  <div className="rider" key={r.id}>
+                  <div className="rider compact" key={r.id}>
                     <input type="text" className="nm" value={r.name} onChange={(e) => setRider(ci, r.id, { name: e.target.value, childId: undefined })} />
-                    <select value={r.role} className={r.role === 'other' ? 'needs' : ''} style={{ width: 'auto', minHeight: 38, padding: '4px 6px' }} onChange={(e) => setRider(ci, r.id, { role: e.target.value as Role })}>
+                    <select value={r.role} className={r.role === 'other' ? 'needs' : ''} onChange={(e) => setRider(ci, r.id, { role: e.target.value as Role })}>
                       {(Object.keys(ROLE_LABEL) as Role[]).map((k) => (
                         <option key={k} value={k}>
                           {ROLE_LABEL[k]}
                         </option>
                       ))}
                     </select>
-                    {r.childId && <span className="chip ok">名簿</span>}
+                    {r.childId ? <span className="chip ok">名簿</span> : <span className="chip-slot" aria-hidden />}
                     <button className="icon-btn" aria-label="削除" onClick={() => setCars(cars.map((c, i) => (i === ci ? { ...c, riders: c.riders.filter((x) => x.id !== r.id) } : c)))}>
                       🗑
                     </button>

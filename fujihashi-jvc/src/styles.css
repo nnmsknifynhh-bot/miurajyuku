@@ -103,6 +103,13 @@ table.tbl th:first-child, table.tbl td:first-child { text-align: left; }
 .rider { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed var(--line); flex-wrap: wrap; }
 .rider .nm { flex: 1; min-width: 100px; }
 .rider input[type=text] { min-height: 38px; padding: 6px 8px; }
+/* 配車の取り込み画面: 名前・分類・名簿・🗑 を1行に収める（文字は16pxのまま＝iPhoneで入力時に拡大されない） */
+.rider.compact { flex-wrap: nowrap; gap: 6px; padding: 4px 0; }
+.rider.compact .nm { flex: 1 1 0; min-width: 0; }
+.rider.compact input[type=text], .rider.compact select { min-height: 36px; padding: 4px 8px; border-radius: 8px; }
+.rider.compact select { flex: 0 1 auto; width: 8.6em; max-width: 46%; padding-right: 4px; }
+.rider.compact .chip, .rider.compact .chip-slot { flex: none; width: 3.4em; padding: 2px 0; text-align: center; }
+.rider.compact .icon-btn { flex: none; min-width: 32px; min-height: 32px; padding: 4px; font-size: 18px; }
 .pre { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: 14px; }
 .fab-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .fab-row .btn { flex: 1; }
