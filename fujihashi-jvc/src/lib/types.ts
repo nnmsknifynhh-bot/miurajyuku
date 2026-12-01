@@ -19,8 +19,10 @@ export interface Settings {
   gasKmPerL: number;
   gasPricePerL: number;
   gasPriceAsOf: string; // 単価の基準（例: 2026-11-16 東京都 レギュラー）
-  /** 基準車両に乗る指導者名（例: 先野） */
+  /** 基準車両に乗る指導者名（例: 咲乃） */
   referencePerson: string;
+  /** 指導者の名前（読点区切り。配車表に載っていても交通費0円） */
+  coaches: string;
   /** 当番準備金の初期値（null = 要確認・毎回入力） */
   prepDefault: number | null;
   /** 月謝の初期値（null = 要確認） */
@@ -67,7 +69,7 @@ export interface DutyPrep {
   note?: string;
 }
 
-export type Role = 'driver' | 'player' | 'parent' | 'other';
+export type Role = 'driver' | 'player' | 'parent' | 'coach' | 'other';
 
 export interface Rider {
   id: ID;
@@ -79,7 +81,7 @@ export interface Rider {
   txId?: ID; // 集金済み（集金日は取引日）
 }
 
-export interface Car { id: ID; name: string; riders: Rider[] } // 運転手も role=driver で含む
+export interface Car { id: ID; name: string; riders: Rider[]; selfDrive?: boolean } // 運転手も role=driver で含む。selfDrive = 【自車】（交通費なし）
 
 export interface DriverPayment { id: ID; driverName: string; amountOverride?: number; txId?: ID }
 

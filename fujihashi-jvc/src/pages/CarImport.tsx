@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, TopBar, go } from '../components/ui';
 import { parseCarSplit } from '../lib/carParser';
-import { actLabel, carsFromParsed, duplicateIssues, ROLE_LABEL, syncDriverPayments } from '../lib/day';
+import { actLabel, carsFromParsed, coachNames, duplicateIssues, ROLE_LABEL, syncDriverPayments } from '../lib/day';
 import { rosterPeople } from '../lib/roster';
 import { sampleCarText } from '../lib/sample';
 import { compact } from '../lib/carParser';
@@ -21,7 +21,7 @@ export function CarImport(props: { dayId: string; actId: string }) {
   const people = rosterPeople(d);
 
   const load = (r: Parameters<typeof carsFromParsed>[0], extra: string[] = []) => {
-    const res = carsFromParsed(r, people, d.settings.referencePerson);
+    const res = carsFromParsed(r, people, d.settings.referencePerson, coachNames(d.settings));
     if (r.date && r.date !== day.date) extra.push(`配車表の日付（${fmtDate(r.date)}）がこのページ（${fmtDate(day.date)}）と違います`);
     setCars(res.cars);
     setIssues([...extra, ...res.issues]);
@@ -69,7 +69,7 @@ export function CarImport(props: { dayId: string; actId: string }) {
             <Card title="LINEの配車の文章を貼り付け">
               <div className="stack">
                 <div className="muted">LINEで配車のメッセージを長押し →「コピー」して、下に貼り付けてください。</div>
-                <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'🚗三浦車（運転：三浦母）\n・三浦 ゆい\n・田中 はな、田中母'} />
+                <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'【三浦車】\n三浦母、春日さん、るいと、しんげん\n\n【見上車】\n見上母、咲乃さん、はるた\n\n【自車】\n新屋父\n椛島母、がくと\n\n※先頭の人が運転手'} />
                 <button className="btn small" onClick={() => setText(sampleCarText(today()))}>
                   サンプル文章を入れる
                 </button>
@@ -91,6 +91,7 @@ export function CarImport(props: { dayId: string; actId: string }) {
               <div className="car" key={car.id}>
                 <div className="car-head">
                   <input type="text" value={car.name} style={{ flex: 1, fontWeight: 700 }} onChange={(e) => setCars(cars.map((c, i) => (i === ci ? { ...c, name: e.target.value } : c)))} />
+                  {car.selfDrive && <span className="chip">自車・交通費なし</span>}
                   <label className="check" style={{ fontSize: 13 }}>
                     <input type="radio" name="ref" checked={refCarId === car.id} onChange={() => setRefCarId(car.id)} /> 基準車両
                   </label>

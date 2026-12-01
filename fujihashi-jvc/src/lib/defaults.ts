@@ -13,7 +13,8 @@ export function defaultSettings(): Settings {
     gasKmPerL: 12, // 目安（要確認）
     gasPricePerL: 169.2, // 東京都 レギュラー 2026-11-16（資源エネルギー庁 石油製品価格調査）
     gasPriceAsOf: '2026年11月16日 東京都 レギュラー平均',
-    referencePerson: '先野',
+    referencePerson: '咲乃',
+    coaches: '春日、咲乃',
     prepDefault: null, // 要確認
     monthlyFeeDefault: null, // 要確認
     feeDueRule: 'targetMonthEnd', // 要確認
@@ -52,6 +53,7 @@ export function migrate(raw: unknown): AppData {
   }
   const out = { ...emptyData(), ...d } as AppData;
   out.settings = { ...defaultSettings(), ...d.settings };
+  if (out.settings.referencePerson === '先野') out.settings.referencePerson = '咲乃'; // 旧サンプルの初期値
   return out;
 }
 

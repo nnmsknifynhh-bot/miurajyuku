@@ -5,7 +5,7 @@ export type PersonKind = 'child' | 'adult' | 'sibling';
 export interface RosterPerson { id: string; name: string; kana?: string; guardian: string; householdId: string }
 
 export interface ParsedRider { name: string; kind: PersonKind; relation?: string }
-export interface ParsedCar { name: string; driver: string; riders: ParsedRider[] }
+export interface ParsedCar { name: string; driver: string; riders: ParsedRider[]; driverInferred?: boolean }
 export interface CarSplitResult { date?: string; title?: string; destination?: string; cars: ParsedCar[] }
 
 const ADULT_REL = ['お父さん', 'お母さん', 'おじいちゃん', 'おばあちゃん', '祖父', '祖母', 'じいじ', 'ばあば', 'パパ', 'ママ', '叔父', '叔母', '父', '母'];
@@ -16,7 +16,9 @@ const BULLET_RE = /^[\s・\-－ー*＊•●○◯◎■□◆◇▶▷→⇒☆
 
 export function classify(raw: string): ParsedRider {
   let name = raw.trim().replace(HONORIFIC_RE, '').trim();
-  const m = name.match(REL_RE);
+  // 「鈴木母(父)」のような書き添えは判定から外す（名前には残す）
+  const note = name.match(/\s*[(（][^()（）]*[)）]$/)?.[0] ?? '';
+  const m = name.slice(0, name.length - note.length).replace(HONORIFIC_RE, '').match(REL_RE);
   if (m) {
     const relation = m[1].replace(/^お/, '').replace(/(さん|ちゃん)$/, '');
     const rel = relation === '父さん' ? '父' : relation === '母さん' ? '母' : relation;
@@ -101,6 +103,11 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
     for (const n of splitNames(clean)) cur.riders.push(classify(n));
   }
   for (const c of res.cars) {
+    // 運転手の書き方がなければ、先頭に書いてある人を運転手とする（例:【三浦車】三浦母、…）
+    if (!c.driver && c.riders.length) {
+      c.driver = c.riders[0].name;
+      c.driverInferred = true;
+    }
     if (!c.driver) continue;
     // 運転手が乗車リストにもいれば重複させない
     c.riders = c.riders.filter((r) => r.name !== c.driver);
@@ -115,7 +122,7 @@ const given = (m: RosterPerson) => m.name.split(/\s+/).slice(1).join('') || m.na
 export const compact = (s: string) => s.replace(/\s+/g, '');
 
 export function matchPeople(name: string, kind: PersonKind, people: RosterPerson[]): RosterPerson[] {
-  const n = compact(name);
+  const n = compact(name).replace(/[(（][^()（）]*[)）]$/, '');
   if (kind === 'child' || kind === 'sibling') {
     const direct = people.filter((m) => compact(m.name) === n || given(m) === n || (m.kana && compact(m.kana) === n));
     if (direct.length || kind === 'child') return direct;

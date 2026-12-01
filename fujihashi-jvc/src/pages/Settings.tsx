@@ -140,6 +140,9 @@ export function SettingsPage() {
             <Field label="基準車両に乗る指導者の名前（配車表から基準車両を見つけるのに使います）">
               <input type="text" value={s.referencePerson} onChange={(e) => set((x) => void (x.referencePerson = e.target.value))} />
             </Field>
+            <Field label="指導者の名前（「、」区切り。配車表に載っていても交通費は0円）">
+              <input type="text" value={s.coaches ?? ''} placeholder="例: 春日、咲乃" onChange={(e) => set((x) => void (x.coaches = e.target.value))} />
+            </Field>
           </div>
         </Card>
 

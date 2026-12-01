@@ -4,7 +4,12 @@ import { classify, compact, matchPeople, type CarSplitResult, type RosterPerson 
 import type { ScheduleItem } from './scheduleParser';
 import { fmtDate, nowIso, today, uid } from './util';
 
-export const ROLE_LABEL: Record<Role, string> = { driver: '運転手', player: '選手', parent: '帯同保護者', other: 'その他（要確認）' };
+export const ROLE_LABEL: Record<Role, string> = { driver: '運転手', player: '選手', parent: '帯同保護者', coach: '指導者（0円）', other: 'その他（要確認）' };
+
+/** 設定の「指導者の名前」を配列に */
+export function coachNames(s: Pick<Settings, 'coaches' | 'referencePerson'>): string[] {
+  return [...new Set([...(s.coaches ?? '').split(/[、,，\s]+/), s.referencePerson ?? ''].map((x) => x.trim().replace(/(さん|コーチ|先生|監督)$/, '')).filter(Boolean))];
+}
 
 export function newDay(date: string): DayPage {
   return { id: uid('day_'), date, activities: [], review: [], history: [{ at: nowIso(), text: '作成' }] };
@@ -36,6 +41,7 @@ const actKey = (team: string, name: string) => compact(`${team}|${name}`);
 /** 規定の集金額。高速利用が未確認なら null（要確認） */
 export function defaultFare(s: Settings, act: Activity, role: Role): number | null {
   if (role === 'driver') return s.fareDriver;
+  if (role === 'coach') return 0;
   if (act.usesHighway === null) return null;
   if (!act.usesHighway) return s.fareNoHighway;
   if (role === 'player') return s.fareHighwayPlayer;
@@ -106,7 +112,7 @@ export function calcGas(distanceKm: number, roundTrip: boolean, kmPerL: number, 
 // ---------- 運転手への支払い ----------
 
 export function drivers(act: Activity): string[] {
-  return [...new Set(act.cars.flatMap((c) => c.riders.filter((r) => r.role === 'driver').map((r) => r.name)).filter(Boolean))];
+  return [...new Set(act.cars.filter((c) => !c.selfDrive).flatMap((c) => c.riders.filter((r) => r.role === 'driver').map((r) => r.name)).filter(Boolean))];
 }
 
 /** 基準車両で確定した ガソリン代＋往復高速代 を全運転手に同額 */
@@ -184,29 +190,50 @@ export function handPrep(d: AppData, dayId: string, actId: string, dutyId: strin
 
 export interface CarDraftResult { cars: Car[]; issues: string[]; date?: string; refCarId?: string }
 
-/** 解析結果を名簿と照合し、運転手・選手・帯同保護者に分類。指導者（基準車両の目印）は集金0円 */
-export function carsFromParsed(r: CarSplitResult, people: RosterPerson[], referencePerson = ''): CarDraftResult {
+/**
+ * 解析結果を名簿と照合し、運転手・選手・帯同保護者・指導者に分類。
+ * - 指導者（設定の「指導者の名前」）は交通費0円
+ * - 基準車両 = 基準の指導者（例: 咲乃）が乗っている車
+ * - 【自車】は交通費なし（全員0円・運転手への支払いもなし）
+ */
+export function carsFromParsed(r: CarSplitResult, people: RosterPerson[], referencePerson = '', coaches: string[] = []): CarDraftResult {
   const issues: string[] = [];
   let refCarId: string | undefined;
+  const ref = referencePerson.replace(/(さん|コーチ|先生|監督)$/, '');
+  const coachList = [...new Set([...coaches, ref].filter(Boolean))];
+  const isCoach = (name: string) => coachList.some((c) => compact(name).includes(compact(c)));
   const cars: Car[] = r.cars.map((c) => {
     const riders: Rider[] = [];
     const carId = uid('car_');
-    if (c.driver) riders.push(makeRider(c.driver, 'driver', people, issues, c.name));
-    else issues.push(`${c.name}: 運転手が読み取れません（要確認）`);
-    for (const p of c.riders) {
-      if (referencePerson && p.name.includes(referencePerson)) {
-        refCarId = carId;
-        riders.push({ id: uid('r_'), name: p.name.replace(/(が)?同乗$/, ''), role: 'other', amountOverride: 0 });
+    const selfDrive = /^(自車|各自)/.test(c.name);
+    const people0 = c.driver ? [{ name: c.driver, kind: classify(c.driver).kind, isDriver: true }] : [];
+    if (!c.driver && !selfDrive) issues.push(`${c.name}: 運転手が読み取れません（要確認）`);
+    if (c.driver && c.driverInferred && !selfDrive && classify(c.driver).kind === 'child' && !isCoach(c.driver)) issues.push(`${c.name}: 先頭の「${c.driver}」を運転手にしました（確認してください）`);
+    for (const p of [...people0, ...c.riders.map((x) => ({ ...x, isDriver: false }))]) {
+      if (ref && compact(p.name).includes(compact(ref))) refCarId = carId;
+      if (selfDrive) {
+        // 自車: 交通費なし。運転手も「運転手への支払い」の対象にしない
+        const role: Role = isCoach(p.name) ? 'coach' : p.kind === 'adult' || p.isDriver ? 'parent' : p.kind === 'child' ? 'player' : 'other';
+        const x = role === 'coach' ? { id: uid('r_'), name: p.name, role } : makeRider(p.name, role, people, issues, c.name, p.kind);
+        riders.push({ ...x, amountOverride: 0 });
+        continue;
+      }
+      if (p.isDriver) {
+        riders.push(makeRider(p.name, 'driver', people, issues, c.name));
+        continue;
+      }
+      if (isCoach(p.name)) {
+        riders.push({ id: uid('r_'), name: p.name.replace(/(が)?同乗$/, '').replace(/コーチ$/, ''), role: 'coach', amountOverride: 0 });
         continue;
       }
       const k = p.kind;
       const role: Role = k === 'child' ? 'player' : k === 'adult' ? 'parent' : 'other';
       riders.push(makeRider(p.name, role, people, issues, c.name, k));
     }
-    return { id: carId, name: c.name, riders };
+    return selfDrive ? { id: carId, name: c.name, riders, selfDrive: true } : { id: carId, name: c.name, riders };
   });
   issues.push(...duplicateIssues(cars));
-  if (referencePerson && !refCarId) issues.push(`${referencePerson}さんが乗る基準車両が読み取れません（運転手への支払い欄で選んでください）`);
+  if (ref && !refCarId) issues.push(`${ref}さんが乗る基準車両が読み取れません（運転手への支払い欄で選んでください）`);
   return { cars, issues, date: r.date, refCarId };
 }
 

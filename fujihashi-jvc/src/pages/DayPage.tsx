@@ -337,6 +337,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
               <div className="car-head">
                 <input type="text" value={car.name} style={{ flex: 1, fontWeight: 700 }} onChange={(e) => mut((x) => void (x.cars.find((c) => c.id === car.id)!.name = e.target.value))} aria-label="車の名前" />
                 {a.driverPay.refCarId === car.id && <span className="chip info">基準車両</span>}
+                {car.selfDrive && <span className="chip">自車・交通費なし</span>}
                 <button className="btn small danger" disabled={car.riders.some((r) => r.txId)} onClick={() => confirm(`${car.name} を削除しますか？`) && mut((x) => void (x.cars = x.cars.filter((c) => c.id !== car.id)))}>
                   削除
                 </button>

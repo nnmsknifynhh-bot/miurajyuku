@@ -5,7 +5,7 @@ import { parseScheduleText } from '../src/lib/scheduleParser';
 import { sampleCarText, sampleData } from '../src/lib/sample';
 import { addTx, balance, editTx, voidTx } from '../src/lib/ledger';
 import { collectFee, createBills, feeDueDate, outstanding } from '../src/lib/fees';
-import { addDuty, applyScheduleChange, calcGas, carsFromParsed, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
+import { addDuty, applyScheduleChange, calcGas, carsFromParsed, coachNames, collectFare, defaultFare, diffSchedule, driverBase, fareStats, handPrep, payDriver, syncDriverPayments } from '../src/lib/day';
 import { prepGroups, settlePrep, settleSelfPaid } from '../src/lib/expense';
 import { rosterPeople, parseRoster } from '../src/lib/roster';
 import { holidayName, isWeekendOrHoliday } from '../src/lib/holidays';
@@ -103,6 +103,19 @@ describe('配車表と交通費', () => {
     expect(r.cars[1].riders[0]).toMatchObject({ name: '佐藤父', role: 'driver' });
     expect(r.issues.join()).toContain('重複');
   });
+  it('【三浦車】形式: 先頭が運転手・指導者は0円・咲乃さんの車が基準車両・【自車】は交通費なし', () => {
+    const txt = '【三浦車】\n三浦母、春日さん、るいと、しんげん\n\n【見上車】\n見上母、咲乃さん、はるた、はると\n\n【自車】\n新屋父\n椛島母、がくと、あつし\n鈴木母(父)、ゆいと';
+    const s = sampleData().settings;
+    const r = carsFromParsed(parseCarSplit(txt, BASE), [], s.referencePerson, coachNames(s));
+    expect(r.cars.map((c) => c.name)).toEqual(['三浦車', '見上車', '自車']);
+    expect(r.cars[0].riders[0]).toMatchObject({ name: '三浦母', role: 'driver' });
+    expect(r.cars[0].riders[1]).toMatchObject({ name: '春日', role: 'coach', amountOverride: 0 });
+    expect(r.refCarId).toBe(r.cars[1].id);
+    expect(r.cars[2].selfDrive).toBe(true);
+    expect(r.cars[2].riders.every((x) => x.amountOverride === 0 && x.role !== 'driver')).toBe(true);
+    const act = { ...sampleData().days[0].activities[0], usesHighway: true, cars: r.cars };
+    expect(fareStats(s, act).expected).toBe(4000); // るいと・しんげん・はるた・はると
+  });
   it('高速あり: 選手1000・保護者1000・運転手0。運転手の子は集金対象', () => {
     const { d, act } = setup();
     act.usesHighway = true;
@@ -110,9 +123,9 @@ describe('配車表と交通費', () => {
     expect(defaultFare(s, act, 'player')).toBe(1000);
     expect(defaultFare(s, act, 'parent')).toBe(1000);
     expect(defaultFare(s, act, 'driver')).toBe(0);
-    // 三浦車: 選手3人(運転手=三浦母の子ゆい含む)+保護者1 = 4000、佐藤車: 選手3=3000（先野コーチは0円）、伊藤車: 選手2=2000
+    // 三浦車: 選手3人(運転手=三浦母の子ゆい含む)+保護者1 = 4000、佐藤車: 選手3=3000（咲乃コーチは0円）、伊藤車: 選手2=2000
     expect(fareStats(s, act).expected).toBe(9000);
-    expect(act.cars[1].riders.find((r) => r.name.includes('先野'))).toMatchObject({ amountOverride: 0 });
+    expect(act.cars[1].riders.find((r) => r.name.includes('咲乃'))).toMatchObject({ amountOverride: 0 });
     expect(act.driverPay.refCarId).toBe(act.cars[1].id);
     act.usesHighway = false;
     expect(fareStats(s, act).expected).toBe(0);
