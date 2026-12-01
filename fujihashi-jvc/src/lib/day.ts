@@ -5,6 +5,8 @@ import type { ScheduleItem } from './scheduleParser';
 import { fmtDate, nowIso, today, uid } from './util';
 
 export const ROLE_LABEL: Record<Role, string> = { driver: '運転手', player: '選手', parent: '帯同保護者', coach: '指導者（0円）', other: 'その他（要確認）' };
+/** 会計ページの配車欄（1行表示）用の短い名前 */
+export const ROLE_SHORT: Record<Role, string> = { driver: '運転', player: '選手', parent: '保護者', coach: '指導者', other: '要確認' };
 
 /** 設定の「指導者の名前」を配列に */
 export function coachNames(s: Pick<Settings, 'coaches' | 'referencePerson'>): string[] {

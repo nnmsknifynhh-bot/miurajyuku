@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
-import { actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_LABEL, syncDriverPayments } from '../lib/day';
+import { actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -347,30 +347,32 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                 const fare = riderFare(s, a, r);
                 const setR = (fn: (y: typeof r) => void) => mut((x) => fn(x.cars.find((c) => c.id === car.id)!.riders.find((y) => y.id === r.id)!));
                 return (
-                  <div className="rider" key={r.id}>
+                  <div className="rider compact fare-row" key={r.id}>
                     <input type="text" className="nm" value={r.name} disabled={!!r.txId} onChange={(e) => setR((y) => void (y.name = e.target.value))} />
-                    <select value={r.role} disabled={!!r.txId} className={r.role === 'other' ? 'needs' : ''} style={{ width: 'auto', minHeight: 38, padding: '4px 6px' }} onChange={(e) => setR((y) => void (y.role = e.target.value as Role))}>
-                      {(Object.keys(ROLE_LABEL) as Role[]).map((k) => (
+                    <select value={r.role} disabled={!!r.txId} className={`role ${r.role === 'other' ? 'needs' : ''}`} onChange={(e) => setR((y) => void (y.role = e.target.value as Role))}>
+                      {(Object.keys(ROLE_SHORT) as Role[]).map((k) => (
                         <option key={k} value={k}>
-                          {ROLE_LABEL[k]}
+                          {ROLE_SHORT[k]}
                         </option>
                       ))}
                     </select>
-                    <div style={{ width: 90 }} title="個別の金額（空欄で規定額）">
+                    <div className="amt-in" title="個別の金額（空欄で規定額）">
                       <NumInput value={r.amountOverride} placeholder={defaultFare(s, a, r.role) === null ? '要確認' : String(defaultFare(s, a, r.role))} onChange={(n) => setR((y) => void (y.amountOverride = n))} />
                     </div>
                     {r.txId ? (
-                      <span className="chip ok">集金済 {fmtDate(d.txs.find((t) => t.id === r.txId)?.date)}</span>
+                      <span className="chip ok act" title={`集金済 ${fmtDate(d.txs.find((t) => t.id === r.txId)?.date)}`}>済</span>
                     ) : fare === null ? (
-                      <span className="chip warn">要確認</span>
+                      <span className="chip warn act">確認</span>
                     ) : fare > 0 ? (
-                      <button className="pay" onClick={() => withUndo(`${r.name} から ${yen(fare)} 集金しました`, (x) => collectFare(x, day.id, a.id, r.id, date).id)}>
+                      <button className="pay act" onClick={() => withUndo(`${r.name} から ${yen(fare)} 集金しました`, (x) => collectFare(x, day.id, a.id, r.id, date).id)}>
                         集金
                       </button>
                     ) : (
-                      <span className="chip">0円</span>
+                      <span className="chip act">0円</span>
                     )}
-                    {!r.txId && (
+                    {r.txId ? (
+                      <span className="icon-slot" aria-hidden />
+                    ) : (
                       <button className="icon-btn" aria-label="削除" onClick={() => mut((x) => void (x.cars.find((c) => c.id === car.id)!.riders = x.cars.find((c) => c.id === car.id)!.riders.filter((y) => y.id !== r.id)))}>
                         🗑
                       </button>
@@ -390,7 +392,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
       </Card>
 
       {a.cars.length > 0 && (
-        <Card title={`⛽ 運転手への交通費（${actLabel(a)}・遠征後に現金で）`}>
+        <Card title={`⛽ 運転手への交通費${suffix}（遠征後に現金で）`}>
           <div className="stack">
             <Field label={`基準車両（${s.referencePerson}さんが乗った車）`}>
               <select value={a.driverPay.refCarId ?? ''} className={a.driverPay.refCarId ? '' : 'needs'} disabled={a.driverPay.confirmed} onChange={(e) => mut((x) => void (x.driverPay.refCarId = e.target.value || undefined))}>

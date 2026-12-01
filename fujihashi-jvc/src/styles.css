@@ -143,3 +143,11 @@ label.field > * { min-width: 0; max-width: 100%; }
 .duty-row, .list > li.duty-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .duty-row input[type=text], .duty-row input[type=number], .duty-row input[inputmode] { min-height: 38px; padding: 6px 8px; }
 .duty-row .btn, .duty-row .pay { flex: none; white-space: nowrap; }
+
+/* 会計ページの配車欄: 名前・分類・金額・集金・🗑 を1行に */
+.fare-row select.role { flex: none; width: 4.7em; max-width: none; padding: 4px 2px 4px 6px; }
+.fare-row .amt-in { flex: none; width: 3.9em; }
+.fare-row .amt-in input { min-height: 36px; padding: 4px 6px; border-radius: 8px; text-align: right; }
+.fare-row .act, .rider.compact.fare-row .chip.act { flex: none; width: 52px; padding-left: 0; padding-right: 0; text-align: center; }
+.fare-row .pay.act { min-height: 36px; border-radius: 10px; font-size: 13px; }
+.fare-row .icon-slot { flex: none; width: 32px; }
