@@ -110,6 +110,7 @@ export interface Activity {
   carSource?: string;
   driverPay: DriverPay;
   giftHanded?: boolean; // 手土産を渡したか
+  giftNone?: boolean; // 手土産は用意しない
 }
 
 export interface DayPage {

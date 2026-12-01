@@ -282,22 +282,29 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
           </button>
         </form>
         )}
-        {/* 手土産: 渡したかどうかだけを記録 */}
-        <div className="duty-row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--line)' }}>
-          <span style={{ flex: 1 }}>🎁 手土産</span>
-          {a.giftHanded ? (
-            <>
-              <span className="chip ok">渡した ✓</span>
-              <button className="btn small" onClick={() => mut((x) => void (x.giftHanded = false))}>
-                取消
-              </button>
-            </>
-          ) : (
-            <button className="pay" onClick={() => mut((x) => void (x.giftHanded = true))}>
-              渡した
-            </button>
-          )}
-        </div>
+        {/* 手土産: 渡したかどうかだけを記録。練習（練習試合を除く）では表示しない */}
+        {!(/練習/.test(a.name) && !/試合/.test(a.name)) && (
+          <div className="duty-row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--line)' }}>
+            <span style={{ flex: 1 }}>🎁 手土産</span>
+            {a.giftHanded || a.giftNone ? (
+              <>
+                <span className={`chip ${a.giftHanded ? 'ok' : ''}`}>{a.giftHanded ? '渡した ✓' : 'なし'}</span>
+                <button className="btn small" onClick={() => mut((x) => void ((x.giftHanded = false), (x.giftNone = false)))}>
+                  取消
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="pay" onClick={() => mut((x) => void (x.giftHanded = true))}>
+                  渡した
+                </button>
+                <button className="btn small" onClick={() => mut((x) => void (x.giftNone = true))}>
+                  なし
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </Card>
 
       <Card title={`🚗 配車と交通費${suffix}`} right={<a className="btn small" href={`#/day/${day.id}/${a.id}/cars`}>配車表を取り込む</a>}>
