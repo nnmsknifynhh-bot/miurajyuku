@@ -282,13 +282,13 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
           </button>
         </form>
         )}
-        {/* 手土産: 渡したかどうかだけを記録。練習（練習試合を除く）では表示しない */}
+        {/* 手土産: 準備したかどうかだけを記録。練習（練習試合を除く）では表示しない */}
         {!(/練習/.test(a.name) && !/試合/.test(a.name)) && (
           <div className="duty-row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--line)' }}>
             <span style={{ flex: 1 }}>🎁 手土産</span>
             {a.giftHanded || a.giftNone ? (
               <>
-                <span className={`chip ${a.giftHanded ? 'ok' : ''}`}>{a.giftHanded ? '渡した ✓' : 'なし'}</span>
+                <span className={`chip ${a.giftHanded ? 'ok' : ''}`}>{a.giftHanded ? '準備した ✓' : 'なし'}</span>
                 <button className="btn small" onClick={() => mut((x) => void ((x.giftHanded = false), (x.giftNone = false)))}>
                   取消
                 </button>
@@ -296,7 +296,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
             ) : (
               <>
                 <button className="pay" onClick={() => mut((x) => void (x.giftHanded = true))}>
-                  渡した
+                  準備した
                 </button>
                 <button className="btn small" onClick={() => mut((x) => void (x.giftNone = true))}>
                   なし

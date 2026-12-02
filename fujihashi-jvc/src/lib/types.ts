@@ -110,7 +110,7 @@ export interface Activity {
   cars: Car[];
   carSource?: string;
   driverPay: DriverPay;
-  giftHanded?: boolean; // 手土産を渡したか
+  giftHanded?: boolean; // 手土産を準備したか
   giftNone?: boolean; // 手土産は用意しない
 }
 
