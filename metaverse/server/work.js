@@ -36,7 +36,10 @@ function setTeacher(userId, b, actorId) {
     if (!days.length && !s.start && !s.end) continue;
     if (!days.length || !days.every(d => Number.isInteger(d) && d >= 0 && d <= 6)) return { error: '曜日をえらんでください' };
     if (!RE_HM.test(s.start || '') || !RE_HM.test(s.end || '') || s.start >= s.end) return { error: '時間が正しくありません（例：20:00〜22:00）' };
-    schedule.push({ days, start: s.start, end: s.end });
+    // 曜日ごとの時給（空なら、ふだんの時給）
+    const h = s.hourly === '' || s.hourly == null ? null : Number(s.hourly);
+    if (h !== null && (!Number.isInteger(h) || h < 0 || h > 100000)) return { error: '曜日ごとの時給は0〜100000円の整数にしてください' };
+    schedule.push(h !== null ? { days, start: s.start, end: s.end, hourly: h } : { days, start: s.start, end: s.end });
   }
   db.prepare('INSERT INTO work_teachers (user_id, hourly, schedule, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET hourly = excluded.hourly, schedule = excluded.schedule, updated_at = excluded.updated_at')
     .run(userId, hourly, JSON.stringify(schedule), now());
@@ -47,6 +50,8 @@ const closedSet = (month) => new Set(db.prepare('SELECT day FROM work_closed WHE
 const confirmedOf = (month, userId) => db.prepare('SELECT * FROM work_months WHERE month = ? AND user_id = ?').get(month, userId);
 // その日の時間割（同じ日に2つあれば、つなげて返す）
 const scheduledOn = (st, day) => (st ? st.schedule.filter(s => s.days.includes(weekdayOf(day))) : []);
+// その日の時給：その曜日の時間割に時給があればそれ、なければ、ふだんの時給
+const rateOn = (st, day) => { if (!st) return 0; const s = scheduledOn(st, day).find(x => x.hourly != null) || st.schedule.find(x => x.hourly != null && x.days.includes(weekdayOf(day))); return s ? s.hourly : st.hourly; };
 
 /** ある先生の、ある月の勤務の一覧と計算 */
 function teacherMonth(userId, month) {
@@ -59,7 +64,7 @@ function teacherMonth(userId, month) {
   for (const day of daysOfMonth(month)) {
     const sch = scheduledOn(st, day), r = rows.get(day);
     if (!sch.length && !r) continue;
-    const base = { day, weekday: WD[weekdayOf(day)], holiday: isHoliday(day), scheduled: sch.map(s => `${s.start}〜${s.end}`) };
+    const base = { day, weekday: WD[weekdayOf(day)], holiday: isHoliday(day), scheduled: sch.map(s => `${s.start}〜${s.end}`), rate: rateOn(st, day) };
     if (r && r.status === 'off') { days.push({ ...base, status: 'off', minutes: 0, sub: subsFor.has(day) ? { id: subsFor.get(day), name: name(subsFor.get(day)) } : null }); continue; }
     if (r && (r.status === 'custom' || r.status === 'extra' || r.status === 'sub')) {
       days.push({ ...base, status: r.status, start: r.start, end: r.end, minutes: span(r.start, r.end), subFor: r.sub_for ? { id: r.sub_for, name: name(r.sub_for) } : null });
@@ -69,10 +74,13 @@ function teacherMonth(userId, month) {
     days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0) });
   }
   const minutes = days.reduce((a, d) => a + d.minutes, 0), hourly = st ? st.hourly : 0;
+  // 時給ごとの時間（曜日で時給がちがうとき、内訳を出す）
+  const byRate = {}; for (const d of days) if (d.minutes) byRate[d.rate] = (byRate[d.rate] || 0) + d.minutes;
   const c = confirmedOf(month, userId);
   return {
     id: t.id, name: t.name, hourly, schedule: st ? st.schedule : [], days,
-    workDays: days.filter(d => d.minutes > 0).length, minutes, amount: Math.round(minutes * hourly / 60),
+    workDays: days.filter(d => d.minutes > 0).length, minutes, amount: Math.round(days.reduce((a, d) => a + d.minutes * d.rate, 0) / 60),
+    byRate: Object.entries(byRate).map(([rate, m]) => ({ rate: Number(rate), minutes: m })).sort((a, b) => a.rate - b.rate),
     confirmed: c ? { at: c.confirmed_at, minutes: c.minutes, amount: c.amount, hourly: c.hourly } : null,
   };
 }
@@ -153,11 +161,11 @@ const hm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 function csv(month) {
   const v = monthView(month); if (v.error) return v;
   const q = (x) => `"${String(x).replace(/"/g, '""')}"`;
-  const lines = [['先生', '日付', '曜日', '内容', '開始', '終了', '時間', '時給', ''].map(q).join(',')];
+  const lines = [['先生', '日付', '曜日', '内容', '開始', '終了', '時間', '時給', '金額'].map(q).join(',')];
   const label = { normal: '勤務', custom: '勤務（時間を変更）', extra: '勤務（追加）', sub: '代わり', off: '休み', closed: '休校' };
   for (const t of v.teachers) {
-    for (const d of t.days) lines.push([t.name, d.day, d.weekday, label[d.status] + (d.subFor ? `（${d.subFor.name}先生の代わり）` : d.sub ? `（代わり：${d.sub.name}先生）` : ''), d.start || '', d.end || '', hm(d.minutes), t.hourly, ''].map(q).join(','));
-    lines.push([t.name, '合計', '', `${t.workDays}日`, '', '', hm(t.minutes), t.hourly, `${t.confirmed ? t.confirmed.amount : t.amount}円${t.confirmed ? '（確定）' : ''}`].map(q).join(','));
+    for (const d of t.days) lines.push([t.name, d.day, d.weekday, label[d.status] + (d.subFor ? `（${d.subFor.name}先生の代わり）` : d.sub ? `（代わり：${d.sub.name}先生）` : ''), d.start || '', d.end || '', hm(d.minutes), d.rate, d.minutes ? Math.round(d.minutes * d.rate / 60) + '円' : ''].map(q).join(','));
+    lines.push([t.name, '合計', '', `${t.workDays}日`, '', '', hm(t.minutes), '', `${t.confirmed ? t.confirmed.amount : t.amount}円${t.confirmed ? '（確定）' : ''}`].map(q).join(','));
   }
   return { csv: '﻿' + lines.join('\r\n') + '\r\n' };
 }

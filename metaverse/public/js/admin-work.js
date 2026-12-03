@@ -36,22 +36,24 @@
       const sec = el('div', 'gb-sec wk-teacher');
       const locked = !!t.confirmed;
       const top = el('div', 'gb-row');
-      top.append(el('h3', 'sec', `👩‍🏫 ${t.name}先生`), el('span', 'muted', t.schedule.length ? `時給 ${yen(t.hourly)}・` + t.schedule.map(s => `${s.days.map(i => WD[i]).join('')} ${s.start}〜${s.end}`).join('、') : '時間割が未設定です'));
+      top.append(el('h3', 'sec', `👩‍🏫 ${t.name}先生`), el('span', 'muted', t.schedule.length ? `時給 ${yen(t.hourly)}・` + t.schedule.map(s => `${s.days.map(i => WD[i]).join('')} ${s.start}〜${s.end}${s.hourly != null ? `（${yen(s.hourly)}）` : ''}`).join('、') : '時間割が未設定です'));
       sec.append(top);
 
       // 時給と時間割の設定
       const set = el('details', 'wk-set'); set.open = !t.schedule.length;
       set.append(el('summary', null, '⚙️ 時給と時間割'));
       const hr = el('div', 'gb-row'); const hi = el('input'); hi.type = 'number'; hi.min = 0; hi.step = 10; hi.value = t.hourly || ''; hi.style.width = '100px';
-      hr.append(el('span', null, '時給'), hi, el('span', null, '円')); set.append(hr);
+      hr.append(el('span', null, 'ふだんの時給'), hi, el('span', null, '円')); set.append(hr);
+      set.append(el('small', 'muted', '曜日で時給がちがうときは、曜日ごとに行を分けて、右の「この曜日の時給」に入れてください（空ならふだんの時給）。'));
       const rows = [];
-      const addRow = (s = { days: [], start: '20:00', end: '22:00' }) => {
+      const addRow = (s = { days: [], start: '20:00', end: '22:00', hourly: null }) => {
         const r = el('div', 'gb-row wk-sched'); const box = el('span', 'visit-days'); const cbs = [];
         WD.forEach((w, i) => { const l = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.days.includes(i); cbs.push(cb); l.append(cb, document.createTextNode(w)); box.append(l); });
         const st = el('input'); st.type = 'time'; st.value = s.start; const en = el('input'); en.type = 'time'; en.value = s.end;
         const x = el('button', 'btn small secondary', '×'); x.type = 'button'; x.onclick = () => { r.remove(); rows.splice(rows.indexOf(o), 1); };
-        r.append(box, st, el('span', null, '〜'), en, x); set.insertBefore(r, addBtn);
-        const o = { get: () => ({ days: cbs.map((c, i) => c.checked ? i : -1).filter(i => i >= 0), start: st.value, end: en.value }) }; rows.push(o);
+        const rt = el('input'); rt.type = 'number'; rt.min = 0; rt.step = 10; rt.placeholder = 'ふだん'; rt.style.width = '100px'; if (s.hourly != null) rt.value = s.hourly;
+        r.append(box, st, el('span', null, '〜'), en, el('span', null, '時給'), rt, el('span', null, '円'), x); set.insertBefore(r, addBtn);
+        const o = { get: () => ({ days: cbs.map((c, i) => c.checked ? i : -1).filter(i => i >= 0), start: st.value, end: en.value, hourly: rt.value === '' ? null : Number(rt.value) }) }; rows.push(o);
       };
       const addBtn = el('button', 'btn small secondary', '＋ 時間割を足す'); addBtn.type = 'button'; addBtn.onclick = () => addRow();
       set.append(addBtn);
@@ -68,6 +70,7 @@
         const chip = el('button', 'wk-day st-' + day.status); chip.type = 'button';
         const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : `${day.start}〜${day.end}`;
         chip.append(el('b', null, `${md(day.day)}(${day.weekday})${day.holiday ? '㊗' : ''}`), el('span', null, what));
+        if (day.minutes && t.byRate && t.byRate.length > 1) chip.append(el('small', null, yen(day.rate)));
         if (day.status === 'sub') chip.append(el('small', null, `${day.subFor.name}の代わり`));
         if (day.status === 'custom') chip.append(el('small', null, '時間を変更'));
         if (day.status === 'extra') chip.append(el('small', null, '追加'));
@@ -89,7 +92,8 @@
       // 合計と確定
       const sum = el('div', 'wk-sum');
       const amount = locked ? t.confirmed.amount : t.amount;
-      sum.append(el('b', null, `${t.workDays}日・${hm(t.minutes)} × ${yen(t.hourly)} ＝ ${yen(amount)}`));
+      const parts = (t.byRate || []).map(x => `${yen(x.rate)}×${hm(x.minutes)}`);
+      sum.append(el('b', null, `${t.workDays}日・${hm(t.minutes)}（${parts.length ? parts.join(' ＋ ') : '0'}）＝ ${yen(amount)}`));
       if (locked) {
         sum.append(el('span', 'sr-badge ok', `✅ 確定ずみ（${new Date(t.confirmed.at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' })}）`));
         const un = el('button', 'btn small secondary', '確定をとりけす'); un.type = 'button';

@@ -76,3 +76,18 @@ test('確定すると直せない・とりけすと直せる。CSV。先生は�
   assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-16', status: 'off' }, haru.cookie)).status, 403, '先生は直せない');
   assert.equal((await http('GET', '/api/me/work?month=' + M, null, stu.cookie)).status, 403);
 });
+
+test('曜日で時給がちがう：水は1,800円・木は2,000円', async () => {
+  assert.equal((await http('PUT', '/api/admin/work/teacher/' + haru.id, { hourly: 1800, schedule: [{ days: [3], start: '20:00', end: '22:00' }, { days: [4], start: '20:00', end: '22:00', hourly: 2000 }] }, owner)).status, 200);
+  assert.equal((await http('PUT', '/api/admin/work/teacher/' + haru.id, { hourly: 1800, schedule: [{ days: [4], start: '20:00', end: '22:00', hourly: -5 }] }, owner)).status, 400);
+  // 2027年1月：水 6・13・20・27（4日）、木 7・14・21・28（4日）
+  const h = (await http('GET', '/api/admin/work?month=2027-01', null, owner)).data.teachers.find(t => t.id === haru.id);
+  assert.equal(h.workDays, 8);
+  assert.equal(h.amount, 4 * 2 * 1800 + 4 * 2 * 2000);
+  assert.deepEqual(h.byRate, [{ rate: 1800, minutes: 480 }, { rate: 2000, minutes: 480 }]);
+  assert.equal(h.days.find(d => d.day === '2027-01-07').rate, 2000);
+  // 木曜の延長も木曜の時給
+  await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2027-01-07', status: 'custom', start: '20:00', end: '23:00' }, owner);
+  const h2 = (await http('GET', '/api/admin/work?month=2027-01', null, owner)).data.teachers.find(t => t.id === haru.id);
+  assert.equal(h2.amount, 4 * 2 * 1800 + 4 * 2 * 2000 + 2000);
+});
