@@ -159,6 +159,7 @@
     state.trial = data.trial || null;
     state.onboard = data.onboard || { tourSeen: true, firstDay: null };
     $('#menu-admin').hidden = !(data.user.role === 'owner' || data.user.permissions.manage_classroom);
+    $('#menu-work').hidden = data.user.role !== 'teacher'; // 🧾 先生：自分の勤務（見るだけ）
   }
 
   // ───────── サーバーとの接続 ─────────
@@ -2167,6 +2168,32 @@
       st.textContent = sub ? '✅ この端末で受け取ります。' : 'この端末ではまだ受け取りません。';
     }
     if (notifyInfo.devices) st.textContent += `（登録している端末：${notifyInfo.devices}台）`;
+  }
+  // 🧾 先生：自分の勤務と金額（見るだけ。直すのはオーナー）
+  $('#menu-work').onclick = () => { $('#me-menu').hidden = true; openWork(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7)); };
+  async function openWork(month) {
+    let d; try { d = await api('GET', '/api/me/work?month=' + month); } catch (e) { return toast(e.message); }
+    const old = document.getElementById('work-dialog'); if (old) old.remove();
+    const dlg = el('dialog'); dlg.id = 'work-dialog'; const b = el('div', 'dialog-body');
+    const [y, m] = month.split('-').map(Number);
+    const shift = (k) => new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 7);
+    const nav = el('div', 'dialog-actions'); nav.style.justifyContent = 'space-between';
+    const pv = el('button', 'btn small secondary', '◀ 前の月'); pv.type = 'button'; pv.onclick = () => { dlg.close(); openWork(shift(-1)); };
+    const nx = el('button', 'btn small secondary', '次の月 ▶'); nx.type = 'button'; nx.onclick = () => { dlg.close(); openWork(shift(1)); };
+    nav.append(pv, el('h2', null, `🧾 ${y}年${m}月の勤務`), nx); b.append(nav);
+    const list = el('div'); list.style.cssText = 'display:grid;gap:4px;max-height:50vh;overflow:auto';
+    for (const x of d.days) {
+      const what = x.status === 'off' ? '休み' : x.status === 'closed' ? '休校' : `${x.start}〜${x.end}` + (x.subFor ? `（${x.subFor.name}先生の代わり）` : '');
+      list.append(el('div', null, `${Number(x.day.slice(5, 7))}/${Number(x.day.slice(8))}(${x.weekday})　${what}`));
+    }
+    if (!d.days.length) list.append(el('p', 'muted', 'この月の勤務はありません'));
+    b.append(list);
+    const amount = d.confirmed ? d.confirmed.amount : d.amount;
+    b.append(el('p', null, `合計 ${d.workDays}日・${Math.floor(d.minutes / 60)}時間${d.minutes % 60 ? (d.minutes % 60) + '分' : ''}　¥${amount.toLocaleString('ja-JP')}${d.confirmed ? '（確定）' : '（見込み）'}`));
+    b.append(el('small', 'muted', 'まちがいがあれば、オーナーに伝えてください。'));
+    const close = el('button', 'btn', 'とじる'); close.type = 'button'; close.onclick = () => dlg.close();
+    const a2 = el('div', 'dialog-actions'); a2.append(close); b.append(a2);
+    dlg.append(b); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
   }
   $('#menu-notify').onclick = async () => {
     $('#me-menu').hidden = true;

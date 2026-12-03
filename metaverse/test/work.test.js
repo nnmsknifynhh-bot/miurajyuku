@@ -1,0 +1,78 @@
+// 🧾 先生の勤怠：時間割どおりに自動で入る・休み/代わり/時間を変える/日を足す・休校・確定・CSV・先生は自分の分だけ見る
+process.env.DB_PATH = ':memory:';
+const test = require('node:test');
+const assert = require('node:assert');
+const app = require('../server/server.js');
+let base, server;
+test.before(async () => { server = app.createServer(); await new Promise(r => server.listen(0, r)); base = `http://127.0.0.1:${server.address().port}`; });
+test.after(() => { server.close(); setTimeout(() => process.exit(0), 200).unref(); });
+async function http(method, path, body, cookie) {
+  const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: method === 'GET' ? undefined : JSON.stringify(body || {}) });
+  const sc = res.headers.get('set-cookie'); let data = null; try { data = await res.json(); } catch {}
+  return { status: res.status, data, cookie: sc ? sc.split(';')[0] : cookie };
+}
+
+
+let owner, haru, aiju, stu;
+const M = '2026-12';
+test('準備：先生2人（はると先生・あいじゅ先生）と生徒', async () => {
+  owner = (await http('POST', '/api/setup', { displayName: '三浦', loginId: 'owner', password: 'ownerpass1' })).cookie;
+  const mk = async (role, loginId, displayName) => { const r = await http('POST', '/api/admin/users', { role, loginId, displayName, password: 'password123', ...(role === 'student' ? { grade: '中2' } : {}) }, owner); return { id: r.data.user.id, cookie: (await http('POST', '/api/login', { loginId, password: 'password123' })).cookie }; };
+  haru = await mk('teacher', 'haruto', 'はると'); aiju = await mk('teacher', 'aiju', 'あいじゅ'); stu = await mk('student', 'stu01', '生徒');
+  assert.equal((await http('PUT', `/api/admin/work/teacher/${haru.id}`, { hourly: 1800, schedule: [{ days: [3, 4], start: '20:00', end: '22:00' }] }, owner)).status, 200);
+  assert.equal((await http('PUT', `/api/admin/work/teacher/${aiju.id}`, { hourly: 1400, schedule: [{ days: [2, 3], start: '20:00', end: '22:00' }] }, owner)).status, 200);
+  assert.equal((await http('PUT', `/api/admin/work/teacher/${aiju.id}`, { hourly: 1400, schedule: [{ days: [2], start: '22:00', end: '20:00' }] }, owner)).status, 400);
+});
+const view = async () => (await http('GET', '/api/admin/work?month=' + M, null, owner)).data;
+const T = (v, id) => v.teachers.find(t => t.id === id);
+
+test('時間割どおりに、12月の勤務が自動で入る（はると：水木＝10日・20時間・36,000円）', async () => {
+  const h = T(await view(), haru.id);
+  assert.equal(h.workDays, 10); assert.equal(h.minutes, 20 * 60); assert.equal(h.amount, 36000);
+  assert.deepEqual(h.days.slice(0, 2).map(d => d.day), ['2026-12-02', '2026-12-03']);
+  const a = T(await view(), aiju.id);
+  assert.equal(a.workDays, 10); assert.equal(a.amount, 10 * 2 * 1400);
+});
+
+test('休み＋代わりの先生・時間を変える・日を足す・休校', async () => {
+  // 12/3(木) はると休み → あいじゅが代わり
+  let r = await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-03', status: 'off', subId: aiju.id }, owner);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  // もともと勤務の日の先生は、代わりにできない（12/2 水はあいじゅも勤務）
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-02', status: 'off', subId: aiju.id }, owner)).status, 400);
+  // 12/10(木) 延長 20:00〜22:30
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-10', status: 'custom', start: '20:00', end: '22:30' }, owner)).status, 200);
+  // 12/5(土) 追加 13:00〜15:00
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-05', status: 'extra', start: '13:00', end: '15:00' }, owner)).status, 200);
+  // 12/31(木) 休校
+  assert.equal((await http('PUT', '/api/admin/work/closed', { day: '2026-12-31', on: true }, owner)).status, 200);
+  const v = await view(), h = T(v, haru.id), a = T(v, aiju.id);
+  assert.equal(h.days.find(d => d.day === '2026-12-03').status, 'off');
+  assert.equal(h.days.find(d => d.day === '2026-12-03').sub.name, 'あいじゅ');
+  assert.equal(h.days.find(d => d.day === '2026-12-31').status, 'closed');
+  // はると：10日 −休み1 −休校1 ＋追加1 ＝ 9日。時間：20h −2 −2 ＋0.5 ＋2 ＝ 18.5h → 33,300円
+  assert.equal(h.workDays, 9); assert.equal(h.minutes, 18.5 * 60); assert.equal(h.amount, 33300);
+  // あいじゅ：10日＋代わり1日（2時間）
+  const sub = a.days.find(d => d.day === '2026-12-03');
+  assert.equal(sub.status, 'sub'); assert.equal(sub.subFor.name, 'はると');
+  assert.equal(a.workDays, 11); assert.equal(a.amount, 11 * 2 * 1400);
+  // 予定どおりにもどすと、代わりも消える
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-03', status: 'normal' }, owner)).status, 200);
+  assert.equal(T(await view(), aiju.id).workDays, 10);
+});
+
+test('確定すると直せない・とりけすと直せる。CSV。先生は自分の分だけ見られる', async () => {
+  assert.equal((await http('POST', '/api/admin/work/confirm', { month: M, userId: haru.id }, owner)).status, 200);
+  const h = T(await view(), haru.id); assert.ok(h.confirmed); assert.equal(h.confirmed.amount, h.amount);
+  assert.match((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-09', status: 'off' }, owner)).data.error, /確定ずみ/);
+  assert.equal((await http('POST', '/api/admin/work/confirm', { month: M, userId: haru.id, on: false }, owner)).status, 200);
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-09', status: 'off' }, owner)).status, 200);
+  const res = await fetch(base + '/api/admin/work/csv?month=' + M, { headers: { Cookie: owner } });
+  const text = await res.text(); assert.match(text, /はると/); assert.match(text, /合計/);
+  // 先生：自分の分だけ
+  const me = await http('GET', '/api/me/work?month=' + M, null, haru.cookie);
+  assert.equal(me.status, 200); assert.equal(me.data.name, 'はると'); assert.ok(me.data.days.length);
+  assert.equal((await http('GET', '/api/admin/work?month=' + M, null, haru.cookie)).status, 403, '先生は全体を見られない');
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-16', status: 'off' }, haru.cookie)).status, 403, '先生は直せない');
+  assert.equal((await http('GET', '/api/me/work?month=' + M, null, stu.cookie)).status, 403);
+});

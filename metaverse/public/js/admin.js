@@ -12,6 +12,7 @@
     $('#tab-ganbari-btn').hidden = !(meta.canManageUsers || meta.canReviewGoals);
     $('#tab-kanken-btn').hidden = !meta.canManageUsers;
     $('#tab-reading-btn').hidden = me.role !== 'owner';
+    $('#tab-work-btn').hidden = me.role !== 'owner'; // 🧾 勤怠はオーナーだけ
     $('#who').textContent = `${me.displayName}（${ROLE_LABEL[me.role]}）`;
     $('#tab-users-btn').hidden = !meta.canManageUsers;
     $('#promote-grades').hidden = me.role !== 'owner';
@@ -42,6 +43,7 @@
     if (tab === 'reading') window.AdminReading.load($('#tab-reading'), { api, toast });
     if (tab === 'scores') window.AdminScores.load($('#tab-scores'), { api, toast });
     if (tab === 'prep') window.AdminPrep.load($('#tab-prep'), { api, toast });
+    if (tab === 'work') window.AdminWork.load($('#tab-work'), { api, toast });
   }
 
   // ═════════ ユーザー ═════════

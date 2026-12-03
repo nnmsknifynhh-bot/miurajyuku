@@ -1186,6 +1186,23 @@ admin.get('/logs', requireOwner, (req, res) => {
   res.json({ logs });
 });
 
+// 🧾 先生の勤怠と給料（オーナーだけ）
+const work = require('./work');
+admin.get('/work', requireOwner, (req, res) => { const v = work.monthView(String(req.query.month || '')); if (v.error) return bad(res, v.error); res.json(v); });
+admin.put('/work/teacher/:id', requireOwner, (req, res) => { const r = work.setTeacher(Number(req.params.id), req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
+admin.put('/work/day', requireOwner, (req, res) => { const r = work.setDay(req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
+admin.put('/work/closed', requireOwner, (req, res) => { const b = req.body || {}; const r = work.setClosed(String(b.day || ''), !!b.on, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
+admin.post('/work/confirm', requireOwner, (req, res) => { const b = req.body || {}; const r = work.confirm(String(b.month || ''), b.userId, b.on !== false, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
+admin.get('/work/csv', requireOwner, (req, res) => {
+  const m = String(req.query.month || ''); const r = work.csv(m); if (r.error) return bad(res, r.error);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8'); res.setHeader('Content-Disposition', `attachment; filename="work-${m}.csv"`); res.send(r.csv);
+});
+// 先生：自分の勤務（見るだけ）
+app.get('/api/me/work', auth.requireAuth, (req, res) => {
+  if (req.user.role !== 'teacher') return bad(res, '先生の機能です', 403);
+  const m = String(req.query.month || ''); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return bad(res, '月が正しくありません');
+  res.json(work.teacherMonth(req.user.id, m));
+});
 app.use('/api/admin', admin);
 app.use('/api', (req, res) => bad(res, '見つかりません', 404));
 

@@ -1,0 +1,152 @@
+// 🧾 先生の勤怠と給料（オーナーだけ）
+// 時間割どおりの勤務が毎月自動で入る。ちがう日だけ直す（休み・代わり・時間を変える・日を足す）。休校。月末に確定・CSV
+(function () {
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const WD = ['日', '月', '火', '水', '木', '金', '土'];
+  const yen = (n) => '¥' + Number(n || 0).toLocaleString('ja-JP');
+  const hm = (m) => `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + '分' : ''}`;
+  const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+  const thisMonth = () => { const t = new Date(Date.now() + 9 * 3600e3); return t.toISOString().slice(0, 7); };
+  const shift = (m, k) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + k, 1)); return d.toISOString().slice(0, 7); };
+  let month = thisMonth();
+
+  async function load(root, { api, toast }) {
+    root.textContent = '';
+    let d;
+    try { d = await api('GET', '/api/admin/work?month=' + month); } catch (e) { return toast(e.message); }
+    const reload = () => load(root, { api, toast });
+    const call = async (m, path, body, msg) => { try { await api(m, path, body); if (msg) toast(msg); reload(); } catch (e) { toast(e.message); } };
+
+    // ── 月をえらぶ・合計・CSV ──
+    const head = el('div', 'gb-sec');
+    const nav = el('div', 'gb-row wk-nav');
+    const prev = el('button', 'btn small secondary', '◀'); prev.type = 'button'; prev.onclick = () => { month = shift(month, -1); reload(); };
+    const next = el('button', 'btn small secondary', '▶'); next.type = 'button'; next.onclick = () => { month = shift(month, 1); reload(); };
+    const [y, mo] = month.split('-');
+    nav.append(prev, el('h3', 'sec wk-month', `🧾 ${y}年${Number(mo)}月の勤務`), next);
+    const csv = el('a', 'btn small secondary', '⬇ CSV'); csv.href = '/api/admin/work/csv?month=' + month;
+    nav.append(csv);
+    head.append(nav, el('p', 'muted', '先生ごとの時間割（曜日と時間）どおりの勤務が、毎月自動で入ります。休み・代わりの先生・時間がちがう日だけ、日付を押して直してください。月末に「確定」すると、その月の金額が決まります（確定すると直せません。直すときは「確定をとりけす」）。'));
+    head.append(el('p', 'wk-total', `この月の合計（全員）：${yen(d.total)}`));
+    root.append(head);
+
+    // ── 先生ごと ──
+    if (!d.teachers.length) root.append(el('p', 'muted', '先生が登録されていません。「👥 ユーザー」で先生を追加してください。'));
+    for (const t of d.teachers) {
+      const sec = el('div', 'gb-sec wk-teacher');
+      const locked = !!t.confirmed;
+      const top = el('div', 'gb-row');
+      top.append(el('h3', 'sec', `👩‍🏫 ${t.name}先生`), el('span', 'muted', t.schedule.length ? `時給 ${yen(t.hourly)}・` + t.schedule.map(s => `${s.days.map(i => WD[i]).join('')} ${s.start}〜${s.end}`).join('、') : '時間割が未設定です'));
+      sec.append(top);
+
+      // 時給と時間割の設定
+      const set = el('details', 'wk-set'); set.open = !t.schedule.length;
+      set.append(el('summary', null, '⚙️ 時給と時間割'));
+      const hr = el('div', 'gb-row'); const hi = el('input'); hi.type = 'number'; hi.min = 0; hi.step = 10; hi.value = t.hourly || ''; hi.style.width = '100px';
+      hr.append(el('span', null, '時給'), hi, el('span', null, '円')); set.append(hr);
+      const rows = [];
+      const addRow = (s = { days: [], start: '20:00', end: '22:00' }) => {
+        const r = el('div', 'gb-row wk-sched'); const box = el('span', 'visit-days'); const cbs = [];
+        WD.forEach((w, i) => { const l = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = s.days.includes(i); cbs.push(cb); l.append(cb, document.createTextNode(w)); box.append(l); });
+        const st = el('input'); st.type = 'time'; st.value = s.start; const en = el('input'); en.type = 'time'; en.value = s.end;
+        const x = el('button', 'btn small secondary', '×'); x.type = 'button'; x.onclick = () => { r.remove(); rows.splice(rows.indexOf(o), 1); };
+        r.append(box, st, el('span', null, '〜'), en, x); set.insertBefore(r, addBtn);
+        const o = { get: () => ({ days: cbs.map((c, i) => c.checked ? i : -1).filter(i => i >= 0), start: st.value, end: en.value }) }; rows.push(o);
+      };
+      const addBtn = el('button', 'btn small secondary', '＋ 時間割を足す'); addBtn.type = 'button'; addBtn.onclick = () => addRow();
+      set.append(addBtn);
+      (t.schedule.length ? t.schedule : [undefined]).forEach(s => addRow(s));
+      const sv = el('button', 'btn small', '保存'); sv.type = 'button';
+      sv.onclick = () => call('PUT', `/api/admin/work/teacher/${t.id}`, { hourly: Number(hi.value), schedule: rows.map(o => o.get()) }, `${t.name}先生の時給と時間割を保存しました`);
+      set.append(el('small', 'muted', '時間割を変えると、確定していない月の予定が変わります（確定ずみの月はそのまま）。'), sv);
+      sec.append(set);
+
+      // カレンダー（勤務の日だけ）
+      const cal = el('div', 'wk-days');
+      const others = d.teachers.filter(x => x.id !== t.id);
+      for (const day of t.days) {
+        const chip = el('button', 'wk-day st-' + day.status); chip.type = 'button';
+        const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : `${day.start}〜${day.end}`;
+        chip.append(el('b', null, `${md(day.day)}(${day.weekday})${day.holiday ? '㊗' : ''}`), el('span', null, what));
+        if (day.status === 'sub') chip.append(el('small', null, `${day.subFor.name}の代わり`));
+        if (day.status === 'custom') chip.append(el('small', null, '時間を変更'));
+        if (day.status === 'extra') chip.append(el('small', null, '追加'));
+        chip.disabled = locked;
+        chip.onclick = () => openDay(t, day, others);
+        cal.append(chip);
+      }
+      if (!t.days.length) cal.append(el('span', 'muted', 'この月の勤務はありません'));
+      sec.append(cal);
+      if (!locked) {
+        const add = el('div', 'gb-row wk-add');
+        const di = el('input'); di.type = 'date'; di.min = month + '-01'; di.max = month + '-31';
+        const s1 = el('input'); s1.type = 'time'; s1.value = '20:00'; const e1 = el('input'); e1.type = 'time'; e1.value = '22:00';
+        const ab = el('button', 'btn small secondary', '＋ 日を足す'); ab.type = 'button';
+        ab.onclick = () => { if (!di.value) return toast('日付をえらんでください'); call('PUT', '/api/admin/work/day', { userId: t.id, day: di.value, status: 'extra', start: s1.value, end: e1.value }, '足しました'); };
+        add.append(di, s1, el('span', null, '〜'), e1, ab); sec.append(add);
+      }
+
+      // 合計と確定
+      const sum = el('div', 'wk-sum');
+      const amount = locked ? t.confirmed.amount : t.amount;
+      sum.append(el('b', null, `${t.workDays}日・${hm(t.minutes)} × ${yen(t.hourly)} ＝ ${yen(amount)}`));
+      if (locked) {
+        sum.append(el('span', 'sr-badge ok', `✅ 確定ずみ（${new Date(t.confirmed.at).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' })}）`));
+        const un = el('button', 'btn small secondary', '確定をとりけす'); un.type = 'button';
+        un.onclick = () => { if (confirm(`${t.name}先生の${Number(mo)}月の確定をとりけしますか？`)) call('POST', '/api/admin/work/confirm', { month, userId: t.id, on: false }, 'とりけしました'); };
+        sum.append(un);
+      } else {
+        const cf = el('button', 'btn small', `${Number(mo)}月を確定する`); cf.type = 'button';
+        cf.onclick = () => { if (confirm(`${t.name}先生の${Number(mo)}月を ${yen(t.amount)} で確定しますか？`)) call('POST', '/api/admin/work/confirm', { month, userId: t.id }, '確定しました'); };
+        sum.append(cf);
+      }
+      sec.append(sum);
+      root.append(sec);
+    }
+
+    // ── 休校の日 ──
+    const cs = el('div', 'gb-sec');
+    cs.append(el('h3', 'sec', '🏫 休校の日（全員お休み）'), el('p', 'muted', '年末年始など、塾が休みの日。この日は、時間割があってもだれも勤務にしません。'));
+    const cr = el('div', 'gb-row'); const ci = el('input'); ci.type = 'date'; ci.min = month + '-01'; ci.max = month + '-31';
+    const cb = el('button', 'btn small secondary', '＋ 休校にする'); cb.type = 'button'; cb.onclick = () => { if (ci.value) call('PUT', '/api/admin/work/closed', { day: ci.value, on: true }, '休校にしました'); };
+    cr.append(ci, cb); cs.append(cr);
+    const cl = el('div', 'wk-days');
+    for (const day of d.closed) { const c = el('button', 'wk-day st-closed'); c.type = 'button'; c.append(el('b', null, md(day)), el('span', null, '休校 ×')); c.title = '休校をやめる'; c.onclick = () => call('PUT', '/api/admin/work/closed', { day, on: false }, '休校をやめました'); cl.append(c); }
+    if (!d.closed.length) cl.append(el('span', 'muted', 'この月の休校はありません'));
+    cs.append(cl); root.append(cs);
+
+    // ── 1日を直すダイアログ ──
+    function openDay(t, day, others) {
+      const dlg = el('dialog'); const b = el('div', 'dialog-body');
+      b.append(el('h2', null, `${t.name}先生　${md(day.day)}(${day.weekday})`));
+      if (day.scheduled.length) b.append(el('p', 'muted', `時間割：${day.scheduled.join('・')}`));
+      const opt = (v, label) => { const l = el('label', 'gb-check'); const r = el('input'); r.type = 'radio'; r.name = 'wk-st'; r.value = v; l.append(r, document.createTextNode(label)); b.append(l); return r; };
+      const cur = day.status === 'normal' || day.status === 'closed' ? 'normal' : day.status === 'off' ? 'off' : 'custom';
+      const rN = day.scheduled.length ? opt('normal', '予定どおり（時間割の時間）') : null;
+      const rO = opt('off', day.scheduled.length ? '休み' : 'この日の勤務を消す');
+      const subRow = el('div', 'gb-row'); const ss = el('select'); ss.append(new Option('代わりの先生なし', ''));
+      others.forEach(o => ss.append(new Option(`代わり：${o.name}先生`, String(o.id)))); ss.value = day.sub ? String(day.sub.id) : '';
+      if (day.scheduled.length) { subRow.append(ss); b.append(subRow); }
+      const rC = opt('custom', '時間を変える');
+      const tr = el('div', 'gb-row'); const s1 = el('input'); s1.type = 'time'; s1.value = day.start || (day.scheduled[0] || '20:00〜').slice(0, 5); const e1 = el('input'); e1.type = 'time'; e1.value = day.end || (day.scheduled[0] || '〜22:00').slice(-5);
+      tr.append(s1, el('span', null, '〜'), e1); b.append(tr);
+      ({ normal: rN, off: rO, custom: rC }[cur] || rO).checked = true;
+      if (day.status === 'sub') b.append(el('small', 'muted', `${day.subFor.name}先生の代わりの日です。休みにすると、この代わりは消えます（${day.subFor.name}先生の休みはそのまま）。`));
+      const acts = el('div', 'dialog-actions');
+      const cancel = el('button', 'btn secondary', 'やめる'); cancel.type = 'button'; cancel.onclick = () => dlg.close();
+      const ok = el('button', 'btn', '保存'); ok.type = 'button';
+      ok.onclick = async () => {
+        const v = (b.querySelector('input[name=wk-st]:checked') || {}).value;
+        let body = { userId: t.id, day: day.day, status: v };
+        if (v === 'off' && !day.scheduled.length) body = { userId: t.id, day: day.day, status: 'normal' }; // 予定のない日：記録を消す
+        if (v === 'off' && day.scheduled.length && ss.value) body.subId = Number(ss.value);
+        if (v === 'custom') Object.assign(body, { start: s1.value, end: e1.value });
+        dlg.close(); await call('PUT', '/api/admin/work/day', body, '保存しました');
+      };
+      acts.append(cancel, ok); b.append(acts); dlg.append(b);
+      dlg.addEventListener('close', () => dlg.remove());
+      document.body.append(dlg); dlg.showModal();
+    }
+  }
+  window.AdminWork = { load };
+})();
