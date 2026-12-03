@@ -308,3 +308,81 @@ describe('第2版データの引き継ぎ', () => {
     expect(d.days[0].activities[0].duties[0].name).toBe('飯塚');
   });
 });
+
+import { decodeCode, decryptPayload, encodeCode, encryptPayload, mergeData, newConfig, sharedJson } from '../src/lib/sync';
+
+describe('2台の同期（結合）', () => {
+  const pickAct = (d: ReturnType<typeof sampleData>) => {
+    const day = d.days.find((x) => x.activities.some((a) => fareStats(d.settings, a).unpaid.length >= 2))!;
+    return { day, act: day.activities.find((a) => fareStats(d.settings, a).unpaid.length >= 2)! };
+  };
+  const twoDevices = () => {
+    const base = sampleData();
+    base.settings.recorderName = '三浦';
+    const baseJson = sharedJson(base);
+    const A = structuredClone(base); // この端末
+    const B = structuredClone(base); // もう1人の会計係
+    B.settings.recorderName = '田中';
+    return { baseJson, A, B };
+  };
+  it('別々の変更は両方残る（集金・経費・名簿）', () => {
+    const { baseJson, A, B } = twoDevices();
+    const { day: dayA, act: actA } = pickAct(A);
+    const rider = fareStats(A.settings, actA).unpaid[0].r;
+    collectFare(A, dayA.id, actA.id, rider.id); // A は交通費を集金
+    const bill = B.bills.find((b) => outstanding(b) > 0)!;
+    collectFee(B, bill.id, outstanding(bill)); // B は月謝を回収
+    B.households.push({ id: 'h_new', name: '新家', guardian: '新母', children: [], monthlyFee: 2000, active: true });
+    const m = mergeData(baseJson, A, sharedJson(B));
+    expect(m.txs.length).toBe(A.txs.length + 1);
+    expect(m.households.some((h) => h.id === 'h_new')).toBe(true);
+    expect(outstanding(m.bills.find((b) => b.id === bill.id)!)).toBe(0);
+    const mr = m.days.find((x) => x.id === dayA.id)!.activities.find((a) => a.id === actA.id)!.cars.flatMap((c) => c.riders).find((r) => r.id === rider.id)!;
+    expect(mr.txId).toBeTruthy();
+    expect(m.settings.recorderName).toBe('三浦'); // 記録者名は端末ごと
+  });
+  it('同じ活動ページを両方で編集しても、集金の記録は消えない', () => {
+    const { baseJson, A, B } = twoDevices();
+    const a = pickAct(A);
+    const b = pickAct(B);
+    const [r1, r2] = fareStats(A.settings, a.act).unpaid.map((u) => u.r.id);
+    collectFare(A, a.day.id, a.act.id, r1);
+    collectFare(B, b.day.id, b.act.id, r2);
+    const m = mergeData(baseJson, A, sharedJson(B));
+    const riders = pickAct(m).act.cars.flatMap((c) => c.riders);
+    expect(riders.find((r) => r.id === r1)!.txId).toBeTruthy();
+    expect(riders.find((r) => r.id === r2)!.txId).toBeTruthy(); // 取引から印を付け直す
+  });
+  it('2台で同じ人から集金していたら、片方を取消（二重計上防止）', () => {
+    const { baseJson, A, B } = twoDevices();
+    const a = pickAct(A);
+    const b = pickAct(B);
+    const u = fareStats(A.settings, a.act).unpaid[0];
+    const before = balance(A);
+    collectFare(A, a.day.id, a.act.id, u.r.id);
+    collectFare(B, b.day.id, b.act.id, u.r.id);
+    const m = mergeData(baseJson, A, sharedJson(B));
+    expect(balance(m)).toBe(before + u.fare);
+    expect(m.txs.filter((t) => t.voided?.by === '同期')).toHaveLength(1);
+    expect(pickAct(m).act.cars.flatMap((c) => c.riders).find((r) => r.id === u.r.id)!.txId).toBeTruthy();
+  });
+  it('片方で削除・片方で変更なし → 削除される。変更していれば残る', () => {
+    const { baseJson, A, B } = twoDevices();
+    const id = B.households[0].id;
+    B.households = B.households.filter((h) => h.id !== id);
+    expect(mergeData(baseJson, A, sharedJson(B)).households.some((h) => h.id === id)).toBe(false);
+    A.households[0].monthlyFee = 3000;
+    expect(mergeData(baseJson, A, sharedJson(B)).households.some((h) => h.id === id)).toBe(true);
+  });
+  it('共有コードと暗号化', async () => {
+    const c = newConfig('demo-proj', 'AIzaTEST');
+    const code = encodeCode(c);
+    expect(code.startsWith('JVC1.')).toBe(true);
+    expect(decodeCode(`共有コード: ${code}  `)).toEqual(c);
+    const enc = await encryptPayload(c, '{"a":1}');
+    expect(enc).not.toContain('"a"');
+    expect(await decryptPayload(c, enc)).toBe('{"a":1}');
+    await expect(decryptPayload(newConfig('x', 'y'), enc)).rejects.toBeTruthy();
+    expect(() => decodeCode('abc')).toThrow(/形式/);
+  });
+});

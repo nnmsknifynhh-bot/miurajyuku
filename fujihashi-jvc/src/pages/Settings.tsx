@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field, NumInput, Seg, TopBar } from '../components/ui';
 import { CurrentUrl } from '../components/UrlGuard';
+import { SyncCard } from '../components/SyncCard';
 import { migrate, startFresh } from '../lib/defaults';
 import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
 import { download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
@@ -145,6 +146,8 @@ export function SettingsPage() {
             </Field>
           </div>
         </Card>
+
+        <SyncCard />
 
         <Card title="当番準備金・月謝（未確認の値は空欄＝要確認）">
           <div className="stack">

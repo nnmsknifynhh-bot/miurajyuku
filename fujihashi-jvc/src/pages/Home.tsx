@@ -1,5 +1,6 @@
 import { useStore } from '../store';
 import { UrlGuard } from '../components/UrlGuard';
+import { SyncBadge } from '../components/SyncCard';
 import { Amt, Card, TopBar } from '../components/ui';
 import { activeTxs, balance, CATEGORY_LABEL } from '../lib/ledger';
 import { outstanding } from '../lib/fees';
@@ -38,9 +39,12 @@ export function Home() {
       <TopBar
         title={`${d.settings.teamName} 会計`}
         right={
-          <a className="icon-btn" href="#/settings" aria-label="設定" style={{ textDecoration: 'none' }}>
-            ⚙️
-          </a>
+          <>
+            <SyncBadge />
+            <a className="icon-btn" href="#/settings" aria-label="設定" style={{ textDecoration: 'none' }}>
+              ⚙️
+            </a>
+          </>
         }
       />
       <main>

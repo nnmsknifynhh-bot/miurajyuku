@@ -173,8 +173,17 @@ export interface Tx {
   revisions: TxRevision[];
 }
 
+/** 2人で共有（同期）の状態。この端末だけの情報で、共有データには含めない */
+export interface SyncState {
+  code: string; // 共有コード（サーバー・保存場所・暗号鍵）
+  ver: number; // 最後に同期した版
+  base: string; // 最後に同期した内容（JSON）。3者比較の基準
+  at?: string; // 最後に同期した時刻
+}
+
 export interface AppData {
   version: 3;
+  sync?: SyncState;
   settings: Settings;
   households: Household[];
   bills: FeeBill[];
