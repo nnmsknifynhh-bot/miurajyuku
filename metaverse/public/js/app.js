@@ -2189,7 +2189,7 @@
       tickL(); presenceTimer = setInterval(tickL, 1000);
       try { chime(0.3); } catch (e) { /* 音が出なくてもよい */ }
     } else {
-      card.append(el('b', null, '⏸ 席をはなれていたかな？'), el('small', null, `「いるよ」が押されなかったので、${d && d.minutes ? d.minutes + '分の' : ''}自習時間は数えていません。もどったら押してね。押すまで時間は数えません。`), btn);
+      card.append(el('b', null, '⏸ 席をはなれていたかな？'), el('small', null, 'もどったら押してね。押すまで時間は数えません。'), btn);
     }
     btn.onclick = () => {
       state.socket.emit('presence-ok'); hidePresence();
