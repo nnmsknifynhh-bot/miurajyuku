@@ -63,7 +63,7 @@ function pub(p) {
   return {
     id: p.id, name: p.user.display_name, role: p.user.role, color: p.user.avatar_color,
     x: p.x, y: p.y, dir: p.dir, moving: p.moving, room: p.room, seat: p.seat, hand: p.hand, handAt: p.handAt,
-    inPrivate: inActiveCall(p), away: p.away || null, studyCam: !!p.studyCam, topic: p.topic || null, today: p.today10 ?? null,
+    inPrivate: inActiveCall(p), away: p.away || null, absent: !!p.absent, studyCam: !!p.studyCam, topic: p.topic || null, today: p.today10 ?? null,
     bday: !!(p.bday && p.bday.public), // 誕生日（ほかの生徒にも見せる設定のときだけ。先生だけの設定は staff にだけ別に送る）
     cakes: p.bday && p.bday.public && p.cakes && p.cakes.n ? p.cakes : null, // 今日もらった🎂 { n, gold }
     kid: isKid(p), // 小学生（🎂は先生からだけ）
@@ -966,6 +966,9 @@ function attach(httpServer) {
       socket.to('staff').emit('user-updated', { id: p.id, activity: act });
     });
 
+    // ✋ 「いるよ」チェックに答えた
+    socket.on('presence-ok', () => presenceOk(p));
+
     // ── 離席（アプリを閉じた・別のアプリに切り替えた） ──
     // away: 'hidden'（アプリを閉じた・別アプリ）| 'blur'（別の画面を操作中）| null（アプリを見ている）
     socket.on('away', (d) => {
@@ -1067,6 +1070,7 @@ function attach(httpServer) {
         // 🎯 小学生：今日の目標時間に届いたら、名札に✅（時間はほかの子には見せない）
         if (!p.goalDone) { const g = startphoto.goalOf(id); if (g && ganbari.dayAll(id, ganbari.jst().day) >= g) { p.goalDone = true; io.emit('user-updated', { id, goalDone: true }); p.socket.emit('goal-done', { minutes: g }); } }
         p.socket.emit('study-minute');
+        { const day = ganbari.jst().day; if (!p.sinceCheck || p.sinceCheck.day !== day) p.sinceCheck = { day, all: 0, pt: 0 }; p.sinceCheck.all++; if (added.includes(id)) p.sinceCheck.pt++; } // ✋ チェックからの分
         sendPts(p, added.includes(id)); // ⬆ ポイントがふえている / ⏸ 時間帯の外・上限
       }
       // 👑 VIP席：🔥がとぎれたら返す（日がかわったとき）
@@ -1142,6 +1146,43 @@ function ptsOf(p) {
   if (p.user.role === 'student' && ganbari.isHS(p.user.grade)) { const w = ganbari.hsWeeks(p.id).week; o.medal = w && w.medal ? w.medal.icon : null; }
   return o;
 }
+// ═════ ✋ 「いるよ」チェック ═════
+// 自習室にいる生徒に、20〜40分おきのランダムな時刻に「✋ いるよ！」を出す。2分以内に押さなければ、
+// 前のチェックからの時間を数えずにもどし、押すまで数えない（入ったまま席をはなれるのをふせぐ）
+const PRESENCE_MIN = Number(process.env.PRESENCE_MIN_MS || 20 * 60e3), PRESENCE_MAX = Number(process.env.PRESENCE_MAX_MS || 40 * 60e3), PRESENCE_GRACE = Number(process.env.PRESENCE_GRACE_MS || 2 * 60e3);
+const presenceOn = () => getSetting('presence_check', process.env.NODE_TEST_CONTEXT && !process.env.PRESENCE_MIN_MS ? '0' : '1') === '1';
+const nextPresence = () => Date.now() + PRESENCE_MIN + Math.random() * Math.max(0, PRESENCE_MAX - PRESENCE_MIN);
+function presenceTarget(p) { return p.user.role === 'student' && !p.user.trial_until && SM.isStudyRoom(p.room); }
+function presenceOk(p) {
+  if (p.presence) { p.presence = null; p.socket.emit('presence-done', { ok: true }); }
+  if (p.absent) { p.absent = false; io.emit('user-updated', { id: p.id, absent: false }); }
+  p.sinceCheck = { day: ganbari.jst().day, all: 0, pt: 0 };
+  p.nextPresenceAt = nextPresence();
+}
+function presenceSweep() {
+  if (!presenceOn()) return;
+  const t = Date.now();
+  for (const p of online.values()) {
+    if (!presenceTarget(p)) { p.nextPresenceAt = 0; p.presence = null; continue; }
+    if (!p.nextPresenceAt) { p.nextPresenceAt = nextPresence(); p.sinceCheck = { day: ganbari.jst().day, all: 0, pt: 0 }; continue; } // 自習室に入ったところから数える
+    if (p.presence) { // 出しているチェック：時間切れ
+      if (t < p.presence.deadline) continue;
+      p.presence = null;
+      const sc = p.sinceCheck || { all: 0, pt: 0 };
+      if (sc.day && (sc.all || sc.pt)) { ganbari.removeMinutes(p.id, sc.day, sc.all, sc.pt); updateToday(p); sendPts(p); }
+      p.sinceCheck = { day: ganbari.jst().day, all: 0, pt: 0 };
+      p.absent = true; io.emit('user-updated', { id: p.id, absent: true });
+      p.socket.emit('presence-missed', { minutes: sc.all || 0 });
+      continue;
+    }
+    if (p.absent || t < p.nextPresenceAt) continue;
+    if (inActiveCall(p) || boothOf(p.id) || testQ.queue.includes(p.id)) { p.nextPresenceAt = t + 5 * 60e3; continue; } // 通話・テスト中はあとで
+    p.presence = { at: t, deadline: t + PRESENCE_GRACE };
+    p.socket.emit('presence-check', { seconds: Math.round(PRESENCE_GRACE / 1000) });
+  }
+}
+setInterval(() => { try { presenceSweep(); } catch (e) { console.error('「いるよ」チェックに失敗:', e.message); } }, Number(process.env.PRESENCE_SWEEP_MS || 10_000)).unref();
+
 function sendPts(p, earning = null) {
   try { const o = ptsOf(p); if (o) p.socket.emit('my-points', { ...o, earning }); } catch (e) { console.error('ポイントの表示に失敗:', e.message); }
 }
@@ -1532,6 +1573,6 @@ function refreshMoms() { if (io) io.emit('moms-updated', parents.momsTree()); }
 
 module.exports = {
   shownToday, refreshMoms, parentMeetingChanged, mendanChanged, referralRewarded, broadcastMySeats, blackboardChanged,
-  isQuickRejoin, forgetUser, activityResult, patrolOn, _patrolPos: (t) => patrolPos(t), refreshGanbari, refreshBirthday, refreshAllGanbari, _online: online,
+  isQuickRejoin, forgetUser, activityResult, patrolOn, presenceOn, _patrolPos: (t) => patrolPos(t), refreshGanbari, refreshBirthday, refreshAllGanbari, _online: online,
   storeStudyPhoto, getStudyPhoto, studyPhotoTimes, canViewStudyPhotos, setStudyPhotosFeature, studyPhotosEnabled,
   attach, kick, refreshUser, refreshRooms, presence, roomCounts, classState, endClass, endCallOf, REACTIONS, _reset };

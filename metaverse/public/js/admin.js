@@ -528,6 +528,21 @@
       };
       c3.append(r3);
       box.append(c3);
+      // ✋ 「いるよ」チェック
+      let pc = true;
+      try { pc = (await api('GET', '/api/admin/settings')).presenceCheck; } catch (e) {}
+      const c4 = el('div', 'room-box');
+      c4.append(el('h3', null, '✋ 「いるよ」チェック'));
+      c4.append(el('div', 'muted', '自習室にいる生徒に、20〜40分おきのランダムな時刻に「✋ いるよ！」ボタンを出します。2分以内に押さないと、前のチェックからの自習時間を数えずにもどし、押すまで時間を数えません（入ったまま席をはなれるのをふせぎます）。'));
+      const r4 = el('div', 'cap-row');
+      const b4 = el('button', 'btn small' + (pc ? ' danger' : ''), pc ? 'オフにする' : 'オンにする');
+      r4.append(el('b', null, pc ? '現在：オン' : '現在：オフ'), b4);
+      b4.onclick = async () => {
+        try { await api('PATCH', '/api/admin/settings', { presenceCheck: !pc }); toast(!pc ? '「いるよ」チェックをオンにしました' : '「いるよ」チェックをオフにしました'); loadRooms(); }
+        catch (e) { toast(e.message); }
+      };
+      c4.append(r4);
+      box.append(c4);
     }
     for (const r of rooms) {
       const card = el('div', 'room-box');

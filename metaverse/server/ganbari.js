@@ -565,6 +565,10 @@ function allBetween(userId, from, to) {
 // 1分を記録する。point=true ならポイントになる時間にも足す（勉強時間（全部）はいつも足す）
 const upMinute = () => db.prepare(`INSERT INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, ?, 1)
   ON CONFLICT(user_id, day) DO UPDATE SET all_min = MAX(all_min, auto_min) + 1, auto_min = auto_min + excluded.auto_min`);
+// 「いるよ」チェックに答えなかったとき：前のチェックから数えた分をもどす（0より下にはしない）
+function removeMinutes(userId, day, all, point) {
+  db.prepare('UPDATE study_days SET all_min = MAX(0, all_min - ?), auto_min = MAX(0, auto_min - ?) WHERE user_id = ? AND day = ?').run(all, point, userId, day);
+}
 function dayTotal(userId, day) {
   const r = db.prepare(`SELECT ${totalExpr} AS m FROM study_days WHERE user_id = ? AND day = ?`).get(userId, day);
   return r ? r.m : 0;
@@ -611,7 +615,7 @@ function tick(online, opt = {}) {
   db.exec('BEGIN');
   try {
     for (const p of online.values()) {
-      if (p.user.role !== 'student' || p.user.trial_until || !SM.isStudyRoom(p.room) || p.away) continue; // 体験中の子は記録しない
+      if (p.user.role !== 'student' || p.user.trial_until || !SM.isStudyRoom(p.room) || p.away || p.absent) continue; // 体験中の子は記録しない。absent＝「いるよ」チェックに答えていない
       if (c.requireSeat && !p.seat) continue;
       if (c.requireCamera && opt.photosOn && !p.studyCam) continue;
       const r = groupOf(p.user.grade) === 'ip' ? ipRuleFor(p.id, t.day) : rules[groupOf(p.user.grade) || 'jh'];
@@ -1166,7 +1170,7 @@ module.exports = {
   streakMinFor,
   ruleFor, WEEKDAYS, groupOf, rulesSrc, isES, ES_GRADES, esBoughtThisMonth, esPrice,
   SLOTS, EVENTS, currentEvent, dressupOpen, dressupInfo,
-  GRADES, NEXT_GRADE, ADULT, isAdult, GENERAL, ipRuleOf, ipRuleFor, ruleForUser, normIpRule, STAGE_NAMES, SHOP, jst, addDays, getConfig, setConfig, termOf, allTerms, dayTotal, dayAll, allBetween, minutesBetween, daysBetween, setManual, setAdjust, tick,
+  GRADES, NEXT_GRADE, ADULT, isAdult, GENERAL, removeMinutes, ipRuleOf, ipRuleFor, ruleForUser, normIpRule, STAGE_NAMES, SHOP, jst, addDays, getConfig, setConfig, termOf, allTerms, dayTotal, dayAll, allBetween, minutesBetween, daysBetween, setManual, setAdjust, tick,
   streak, points, owned, getEquip, buy, equip, shopFor, setGoal, goalOf, listGoals, reviewGoal, forest, studentSummary, studyDetail, newYear,
   createReport, reportData,
 };

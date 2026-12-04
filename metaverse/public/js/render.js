@@ -758,7 +758,7 @@
       ctx.beginPath(); ctx.moveTo(x - 6, ay - 6); ctx.lineTo(x + 6, ay - 6); ctx.lineTo(x, ay); ctx.fill();
     }
     // 離席中（アプリを閉じている・別の画面を操作中）
-    if (u.away) {
+    if (u.away || u.absent) {
       ctx.font = '18px sans-serif';
       ctx.fillText('💤', x - tw / 2 - 12, byTag - 33);
     }

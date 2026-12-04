@@ -273,6 +273,10 @@
     // ── 保護者 ──
     socket.on('visit-over', ({ message }) => showVisitOver(message));
     socket.on('myseats', (list) => { state.mySeats = list || []; });
+    // ✋ 「いるよ」チェック
+    socket.on('presence-check', (d) => showPresence('check', d));
+    socket.on('presence-missed', (d) => showPresence('missed', d));
+    socket.on('presence-done', () => hidePresence());
     // 👑 VIP席の子が来たので、となりの空席へ移った
     socket.on('seat-moved', (d) => {
       state.path = []; state.pathSeat = null;
@@ -1422,6 +1426,7 @@
       if (u.topic) info.append(el('div', 'topic', '💬 ' + u.topic));
       const st = el('div', 'st');
       const warn = [];
+      if (u.absent) warn.push('✋ 「いるよ」に答えていません（時間を数えていません）');
       if (u.away === 'hidden') warn.push('💤 アプリを閉じています');
       else if (u.away === 'blur') warn.push('💤 別の画面を操作中');
       if (!u.studyCam) warn.push('📷 カメラオフ');
@@ -1509,7 +1514,7 @@
         const li = el('li');
         const dot = el('span', 'dot'); dot.style.background = u.color;
         li.append(dot, el('span', null, (u.role !== 'student' ? ROLE_LABEL[u.role] + ' ' : '') + u.name + (u === state.me ? '（自分）' : '')));
-        li.append(el('span', 'tag', (u.away ? '💤 ' : '') + (u.inPrivate ? '🎧 ' : '') + (u.hand ? '✋ ' : '') + (u.seat ? '着席' : '')));
+        li.append(el('span', 'tag', (u.away || u.absent ? '💤 ' : '') + (u.inPrivate ? '🎧 ' : '') + (u.hand ? '✋ ' : '') + (u.seat ? '着席' : '')));
         if (u.activity) li.append(el('span', 'tag act' + (/test/.test(u.activity.kind) ? ' act-test' : ''), activityText(u.activity)));
         if (u !== state.me && u.role === 'student' && canPrivate() && handleableRoom(u.room) && !u.inPrivate) {
           const b = el('button', 'btn small', '🎧'); b.title = '個別通話'; b.onclick = () => state.pc.invite(u); li.append(b);
@@ -2169,6 +2174,30 @@
     }
     if (notifyInfo.devices) st.textContent += `（登録している端末：${notifyInfo.devices}台）`;
   }
+  // ✋ 「いるよ」チェックのカード（2分以内に押す。押さなかったら、もどったときに押す）
+  let presenceTimer = null;
+  function hidePresence() { clearInterval(presenceTimer); const c = document.getElementById('presence-card'); if (c) c.remove(); }
+  function showPresence(kind, d) {
+    hidePresence();
+    const card = el('div', 'presence-card' + (kind === 'missed' ? ' missed' : '')); card.id = 'presence-card';
+    const btn = el('button', 'btn presence-btn', kind === 'missed' ? '✋ もどったよ！' : '✋ いるよ！'); btn.type = 'button';
+    if (kind === 'check') {
+      const left = el('small', 'presence-left');
+      card.append(el('b', null, '📚 勉強してるかな？'), btn, left);
+      let sec = (d && d.seconds) || 120;
+      const tickL = () => { left.textContent = `あと ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} 以内に押してね`; if (--sec < 0) clearInterval(presenceTimer); };
+      tickL(); presenceTimer = setInterval(tickL, 1000);
+      try { chime(0.3); } catch (e) { /* 音が出なくてもよい */ }
+    } else {
+      card.append(el('b', null, '⏸ 席をはなれていたかな？'), el('small', null, `「いるよ」が押されなかったので、${d && d.minutes ? d.minutes + '分の' : ''}自習時間は数えていません。もどったら押してね。押すまで時間は数えません。`), btn);
+    }
+    btn.onclick = () => {
+      state.socket.emit('presence-ok'); hidePresence();
+      toast(kind === 'missed' ? '✋ おかえり！ また時間を数えはじめるよ' : ['✋ OK！ その調子！', '✋ ナイス集中！', '✋ いいね、続けよう！'][Math.floor(Math.random() * 3)], 2500);
+    };
+    document.body.append(card);
+  }
+
   // 🧾 先生：自分の勤務と金額（見るだけ。直すのはオーナー）
   $('#menu-work').onclick = () => { $('#me-menu').hidden = true; openWork(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 7)); };
   async function openWork(month) {

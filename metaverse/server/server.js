@@ -1147,7 +1147,7 @@ admin.delete('/kanken/questions/:id', requireOwner, (req, res) => {
 
 // 塾全体の設定（オーナーのみ）
 admin.get('/settings', requireOwner, (req, res) => {
-  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn() });
+  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn(), presenceCheck: realtime.presenceOn() });
 });
 // 入室前の写真の一覧（オーナーだけ）。?day=YYYY-MM-DD（なければ今日）
 admin.get('/start-photos', requireOwner, async (req, res) => {
@@ -1169,6 +1169,10 @@ admin.patch('/settings', requireOwner, (req, res) => {
     realtime.setStudyPhotosFeature(req.body.studyPhotos);
     audit(req.user.id, 'settings.study_photos', req.body.studyPhotos ? 'on' : 'off', null, req.ip);
   }
+  if (typeof req.body.presenceCheck === 'boolean') {
+    setSetting('presence_check', req.body.presenceCheck ? '1' : '0');
+    audit(req.user.id, 'settings.presence_check', req.body.presenceCheck ? 'on' : 'off', null, req.ip);
+  }
   if (typeof req.body.ownerPatrol === 'boolean') {
     setSetting('owner_patrol', req.body.ownerPatrol ? '1' : '0');
     audit(req.user.id, 'settings.owner_patrol', req.body.ownerPatrol ? 'on' : 'off', null, req.ip);
@@ -1177,7 +1181,7 @@ admin.patch('/settings', requireOwner, (req, res) => {
     setSetting('start_photo', req.body.startPhoto ? '1' : '0');
     audit(req.user.id, 'settings.start_photo', req.body.startPhoto ? 'on' : 'off', null, req.ip);
   }
-  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn() });
+  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn(), presenceCheck: realtime.presenceOn() });
 });
 
 admin.get('/logs', requireOwner, (req, res) => {

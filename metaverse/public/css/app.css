@@ -510,3 +510,12 @@ body.is-parent #btn-family { display: none !important; }
 #plabel-dialog .btn { min-width: 0; width: 100%; padding-left: 6px; padding-right: 6px; }
 #plabel-dialog .dialog-actions .btn { width: auto; }
 .rd-rate { font-size: 13px; padding: 4px 6px; border-radius: 10px; }
+
+/* ✋ 「いるよ」チェック */
+.presence-card { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 2000; width: min(340px, calc(100vw - 32px)); background: #fff; border-radius: 22px; box-shadow: 0 14px 40px rgba(60, 40, 10, .3); border: 4px solid #ffcf3d; padding: 16px 18px; display: grid; gap: 10px; text-align: center; animation: presence-pop .35s ease-out; }
+.presence-card.missed { border-color: #f2a7a7; }
+.presence-card b { font-size: 18px; }
+.presence-btn { font-size: 26px; padding: 14px; border-radius: 18px; background: #ff8a3d; box-shadow: 0 5px 0 #d96a22; color: #fff; animation: presence-wiggle 1.2s ease-in-out infinite; }
+.presence-left { color: var(--muted); }
+@keyframes presence-pop { from { transform: translate(-50%, 30px) scale(.9); opacity: 0; } to { transform: translate(-50%, 0) scale(1); opacity: 1; } }
+@keyframes presence-wiggle { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(-4deg); } 20% { transform: rotate(4deg); } 30% { transform: rotate(0); } }
