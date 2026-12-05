@@ -519,3 +519,4 @@ body.is-parent #btn-family { display: none !important; }
 .presence-left { color: var(--muted); }
 @keyframes presence-pop { from { transform: translate(-50%, 30px) scale(.9); opacity: 0; } to { transform: translate(-50%, 0) scale(1); opacity: 1; } }
 @keyframes presence-wiggle { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(-4deg); } 20% { transform: rotate(4deg); } 30% { transform: rotate(0); } }
+.presence-from { color: var(--muted); font-size: 14px; margin-bottom: -6px; }

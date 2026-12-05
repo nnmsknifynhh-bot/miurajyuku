@@ -2183,7 +2183,7 @@
     const btn = el('button', 'btn presence-btn', kind === 'missed' ? '✋ もどったよ！' : '✋ いるよ！'); btn.type = 'button';
     if (kind === 'check') {
       const left = el('small', 'presence-left');
-      card.append(el('b', null, '📚 勉強してるかな？'), btn, left);
+      card.append(el('small', 'presence-from', '三浦です。'), el('b', null, '📚 勉強してるかな？'), btn, left);
       let sec = (d && d.seconds) || 120;
       const tickL = () => { left.textContent = `あと ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} 以内に押してね`; if (--sec < 0) clearInterval(presenceTimer); };
       tickL(); presenceTimer = setInterval(tickL, 1000);
