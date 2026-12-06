@@ -52,25 +52,49 @@ export class SyncConflict extends Error {}
 
 const docUrl = (c: SyncConfig) => `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(c.projectId)}/databases/(default)/documents/jvc/${c.docId}`;
 
-async function fsError(res: Response): Promise<Error> {
+type Op = 'get' | 'create' | 'update';
+
+/** Firebase の返事から、原因が分かる日本語のエラーにする */
+async function fsError(res: Response, op: Op): Promise<Error> {
   const j = await res.json().catch(() => ({}));
-  const msg = (j as { error?: { message?: string; status?: string } }).error;
-  if (res.status === 403 || msg?.status === 'PERMISSION_DENIED') return new SyncConflict('ほかの端末が先に更新しました');
-  if (res.status === 404 && /does not exist|NOT_FOUND.*database/i.test(msg?.message ?? '')) return new Error('Firestore のデータベースがまだ作成されていません（手順2）');
-  if (res.status === 400 && /API key/i.test(msg?.message ?? '')) return new Error('apiKey が正しくありません');
-  return new Error(`同期サーバーのエラー (${res.status}) ${msg?.message ?? ''}`);
+  const e = (j as { error?: { message?: string; status?: string; details?: { reason?: string }[] } }).error;
+  const m = e?.message ?? '';
+  const detail = `（${res.status} ${e?.status ?? ''}）`;
+  if (/API key not valid|API_KEY_INVALID/i.test(m + JSON.stringify(e?.details ?? ''))) return new Error(`apiKey が正しくありません。Firebase の「プロジェクトの設定」に表示される apiKey（AIza…）をもう一度コピーしてください${detail}`);
+  if (/has not been used|is disabled|SERVICE_DISABLED|API_KEY_SERVICE_BLOCKED/i.test(m + JSON.stringify(e?.details ?? ''))) return new Error(`この apiKey では Firestore を使えません。Firebase で「Firestore Database」を作成したか確認してください${detail}`);
+  if (res.status === 404 && /database/i.test(m) && /not exist|not found/i.test(m)) return new Error(`Firestore のデータベースが見つかりません。projectId が正しいか、「Firestore Database」を作成したか確認してください${detail}`);
+  if (res.status === 404 && /project/i.test(m)) return new Error(`projectId が見つかりません。Firebase の projectId を確認してください${detail}`);
+  if (/Permission denied on the service/i.test(m)) return new Error(`projectId が見つかりません。Firebase の「プロジェクトの設定」に表示される projectId（例: fujihashi-jvc）を確認してください${detail}`);
+  if (res.status === 403 || e?.status === 'PERMISSION_DENIED') {
+    // 更新のときだけは「ほかの端末が先に更新した」可能性（ルール上の版番号チェック）
+    if (op === 'update') return new SyncConflict('ほかの端末が先に更新しました');
+    return new Error(`Firestore の「ルール」が公開されていないか、内容が違います。ルールのタブにアプリのルールを貼り付けて「公開」を押してください${detail}`);
+  }
+  return new Error(`同期サーバーのエラー ${detail} ${m}`);
+}
+
+/** 通信そのものの失敗（圏外・ブロック）を分かりやすく */
+async function call(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new Error('同期サーバーに接続できませんでした。電波の状態と、新しいバージョンのアプリ（github.io のURL）で開いているかを確認してください');
+  }
 }
 
 export interface Remote { ver: number; data: string; at: string }
 
 export async function fetchRemote(c: SyncConfig): Promise<Remote | null> {
-  const res = await fetch(`${docUrl(c)}?key=${encodeURIComponent(c.apiKey)}`);
+  const res = await call(`${docUrl(c)}?key=${encodeURIComponent(c.apiKey)}`);
   if (res.status === 404) {
     // 「文書が無い」は null、「データベースが無い」はエラー
+    // 「文書が無い」は null（まだ共有されていない）。データベースやプロジェクトが無い場合はエラー
     const j = (await res.clone().json().catch(() => ({}))) as { error?: { message?: string } };
-    if (!/does not exist/i.test(j.error?.message ?? '')) return null;
+    const m = j.error?.message ?? '';
+    if (/^Document /i.test(m) || /documents\/jvc\//.test(m)) return null;
+    throw await fsError(res, 'get');
   }
-  if (!res.ok) throw await fsError(res);
+  if (!res.ok) throw await fsError(res, 'get');
   const j = (await res.json()) as { fields: { ver: { integerValue: string }; data: { stringValue: string }; at: { stringValue: string } } };
   return { ver: Number(j.fields.ver.integerValue), data: j.fields.data.stringValue, at: j.fields.at.stringValue };
 }
@@ -82,9 +106,9 @@ export async function writeRemote(c: SyncConfig, ver: number, data: string): Pro
     ver === 1
       ? `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(c.projectId)}/databases/(default)/documents/jvc?documentId=${c.docId}&key=${encodeURIComponent(c.apiKey)}`
       : `${docUrl(c)}?key=${encodeURIComponent(c.apiKey)}&currentDocument.exists=true&updateMask.fieldPaths=ver&updateMask.fieldPaths=data&updateMask.fieldPaths=at`;
-  const res = await fetch(url, { method: ver === 1 ? 'POST' : 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+  const res = await call(url, { method: ver === 1 ? 'POST' : 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
   if (res.status === 409) throw new SyncConflict('すでに作成されています');
-  if (!res.ok) throw await fsError(res);
+  if (!res.ok) throw await fsError(res, ver === 1 ? 'create' : 'update');
 }
 
 // ---------- 共有する内容 ----------
