@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field } from './ui';
 import { archiveVault } from '../lib/vault';
+import { decodeCode } from '../lib/sync';
 
 export const FIRESTORE_RULES = `rules_version = '2';
 service cloud.firestore {
@@ -72,6 +73,28 @@ export function SyncCard() {
             {s.state === 'syncing' ? '同期しています…' : s.state === 'error' ? `同期できませんでした: ${s.msg}` : '共有中です。入力すると自動でもう1人に反映されます。'}
             {s.at && <div className="muted" style={{ marginTop: 4 }}>最終同期 {new Date(s.at).toLocaleString('ja-JP')}</div>}
           </div>
+          {(() => {
+            let id = '';
+            try {
+              id = decodeCode(d.sync!.code).docId.slice(0, 8).toUpperCase();
+            } catch {
+              id = '不明';
+            }
+            const acts = d.days.reduce((n, x) => n + x.activities.length, 0);
+            return (
+              <div className="card" style={{ background: 'var(--bg)' }}>
+                <div style={{ fontSize: 13 }}>
+                  共有ID: <b style={{ fontSize: 18, letterSpacing: 2, fontFamily: 'monospace' }}>{id.slice(0, 4)}-{id.slice(4)}</b>
+                </div>
+                <div className="muted">
+                  名簿 {d.households.length}家庭・活動 {acts}件・月謝袋 {d.bills.length}・経費 {d.expenses.length}・出納帳 {d.txs.length}件
+                </div>
+                <div className="muted" style={{ marginTop: 4 }}>
+                  2人のスマホで<b>共有IDが同じ</b>なら、同じデータを共有しています。「今すぐ同期」を押したあと、件数も同じになります。
+                </div>
+              </div>
+            );
+          })()}
           <button className="btn" disabled={s.state === 'syncing'} onClick={() => void sync.now()}>
             🔄 今すぐ同期
           </button>
@@ -113,6 +136,7 @@ export function SyncCard() {
         {mode === 'start' && (
           <div className="stack">
             <b>1人目: 保存先（Firebase）を用意して共有を始める</b>
+            <div className="alert warn">共有を始めるのは<b>1人だけ</b>です。もう1人の会計係はこのボタンを押さず、「共有コードで参加（2人目）」を使ってください。2人とも押すと、別々の共有になってしまいます。</div>
             <ol className="muted" style={{ paddingLeft: 18, margin: 0 }}>
               <li>
                 パソコンで{' '}
