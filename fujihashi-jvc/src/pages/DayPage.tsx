@@ -488,6 +488,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                           }
                           onClear={() => setP((y) => void (delete y.parkingYen, delete y.parkingReceiptNo))}
                         />
+                        {parking <= 0 && !p.txId && <span className="muted" style={{ fontSize: 11 }}>入力すると領収書の番号が付きます</span>}
                         {parking > 0 && (
                           <span className="row" style={{ gap: 4, flexWrap: 'nowrap', marginTop: 4, color: 'var(--text)' }}>
                             <b style={{ whiteSpace: 'nowrap' }}>レシート No.</b>
