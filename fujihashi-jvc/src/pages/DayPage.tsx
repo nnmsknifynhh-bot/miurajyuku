@@ -464,25 +464,20 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                 const setP = (fn: (y: typeof p) => void) => mut((x) => fn(x.driverPay.payments.find((y) => y.id === p.id)!));
                 return (
                   <li key={p.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-                    <div className="row" style={{ flexWrap: 'nowrap' }}>
+                    <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
                       <div className="main">
                         <div className="title">{p.driverName}</div>
-                        <div className="meta">
-                          {p.amountOverride !== undefined ? '交通費は個別金額' : '交通費は基準車両と同額'}
-                          {total !== null && !p.txId && `・合計 ${yen(total)}`}
-                        </div>
+                        <div className="meta">{p.amountOverride !== undefined ? '交通費は個別金額' : '交通費は基準車両と同額'}</div>
                       </div>
-                      {paidTx ? (
-                        <span className="chip ok">
-                          支払済 {fmtDate(paidTx.date)} {yen(paidTx.amount)}
-                        </span>
-                      ) : total === null ? (
-                        <span className="chip warn">未確定</span>
-                      ) : (
-                        <button className="pay" onClick={() => withUndo(`${p.driverName} へ ${yen(total)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
-                          支払う
-                        </button>
-                      )}
+                      <div style={{ textAlign: 'right' }}>
+                        <div className="muted" style={{ fontSize: 12 }}>{paidTx ? '支払った金額' : '支払う合計'}</div>
+                        <div className="amt" style={{ fontSize: 24, lineHeight: 1.2, color: paidTx ? 'var(--ok)' : 'var(--text)' }}>{paidTx ? yen(paidTx.amount) : total === null ? '未確定' : yen(total)}</div>
+                        {!paidTx && total !== null && parking > 0 && (
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            交通費 {yen(fare ?? 0)} ＋ 駐車代 {yen(parking)}
+                          </div>
+                        )}
+                      </div>
                     </div>
                     <div className="row" style={{ flexWrap: 'nowrap' }}>
                       <label className="field" style={{ flex: 1 }}>
@@ -506,6 +501,17 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                         />
                       </label>
                     </div>
+                    {paidTx ? (
+                      <span className="chip ok" style={{ alignSelf: 'flex-start' }}>
+                        ✓ 支払済 {fmtDate(paidTx.date)}
+                      </span>
+                    ) : total === null ? (
+                      <span className="chip warn" style={{ alignSelf: 'flex-start' }}>基準車両の金額を確定すると支払えます</span>
+                    ) : (
+                      <button className="btn ok block" onClick={() => withUndo(`${p.driverName} へ ${yen(total)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
+                        💴 {yen(total)} を支払う
+                      </button>
+                    )}
                     {p.txId && (p.parkingIncluded ?? 0) > 0 && <div className="muted">うち駐車代 {yen(p.parkingIncluded)}（交通費と一緒に支払済み）</div>}
                     {parkTx && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>駐車代 支払済 {fmtDate(parkTx.date)} {yen(parkTx.amount)}</span>}
                   </li>
