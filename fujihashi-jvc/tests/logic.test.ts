@@ -530,3 +530,35 @@ describe('以前の版の月謝を出納帳から外す', () => {
     expect(balance(migrate(old))).toBe(5000);
   });
 });
+
+describe('出納帳CSVの当番準備金', () => {
+  const setup = () => {
+    const d = emptyData();
+    addTx(d, { date: '2026-12-01', counterparty: '女子会計', amount: 48294, direction: 'in', category: 'other', description: '女子会計から' });
+    for (const c of diffSchedule(d, parseScheduleText('12/5 サレジオ杯 @サレジオ中学校 当番：飯塚', '2026-11-30'))) applyScheduleChange(d, c);
+    const day = d.days[0];
+    const act = day.activities[0];
+    act.duties[0].amount = 2000;
+    handPrep(d, day.id, act.id, act.duties[0].id, '2026-12-04');
+    d.expenses.push({ id: 'e1', date: '2026-12-05', purchaser: '飯塚', items: 'お茶', category: 'drink', amount: 162, funding: 'advance', dayId: day.id, activityId: act.id, receiptIds: [], receiptNo: 1, review: [], createdAt: '2026-12-05T10:00:00Z' });
+    return { d, day };
+  };
+  const rows = (d: ReturnType<typeof emptyData>) => ledgerCsv(d, '2026-12-01', '2026-12-31').replace('﻿', '').split('\r\n').map((r) => r.split(','));
+  it('精算済みは「渡した・返ってきた」ではなく購入（162円）だけを出金にする', () => {
+    const { d, day } = setup();
+    settlePrep(d, day.id, '飯塚', '2026-12-07');
+    const r = rows(d);
+    const body = r.slice(2, -3);
+    expect(body.map((x) => x[4])).toEqual(['', '162']); // 女子会計から（入金）, 飲み物162（出金）
+    expect(body[1][8]).toBe('No.1');
+    expect(r.flat().join()).not.toMatch(/当番準備金,|差額/);
+    expect(r.find((x) => x[1] === '期末残高')![5]).toBe(String(balance(d))); // 残高は同じ
+    expect(balance(d)).toBe(48294 - 162);
+  });
+  it('精算前は準備金が「未精算」として残る（残高は実際の現金と一致）', () => {
+    const { d } = setup();
+    const r = rows(d);
+    expect(r.some((x) => x[6]?.includes('（未精算）') && x[4] === '2000')).toBe(true);
+    expect(r.find((x) => x[1] === '期末残高')![5]).toBe(String(48294 - 2000));
+  });
+});

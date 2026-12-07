@@ -3,7 +3,8 @@ import { CATEGORY_LABEL } from './ledger';
 import { receiptEntries, receiptNosForTx } from './receipts';
 import { collected, outstanding } from './fees';
 import { actLabel, allRiders, dayTitle, riderFare, ROLE_LABEL } from './day';
-import { CATEGORY } from './expense';
+import { CATEGORY, prepGroups } from './expense';
+import { compact } from './carParser';
 
 const esc = (v: unknown) => {
   const s = String(v ?? '');
@@ -28,21 +29,18 @@ export function ledgerCsv(d: AppData, from: string, to: string): string {
     return '月謝';
   };
   const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '残高', '内容', '科目', 'レシート番号', '関連する活動']];
-  // 期間の前までの現金残高（前期繰越）から、取引ごとの残高を計算する
-  const active = d.txs.filter((t) => !t.voided);
-  const sign = (t: AppData['txs'][number]) => (t.direction === 'in' ? t.amount : -t.amount);
-  const opening = active.filter((t) => t.date < from).reduce((a2, t) => a2 + sign(t), 0);
+  const entries = ledgerEntries(d, rel);
+  // 期間の前までの現金残高（前期繰越）から、行ごとの残高を計算する
+  const opening = entries.filter((e) => e.date < from).reduce((a2, e) => a2 + e.signed, 0);
   let bal = opening;
   let inSum = 0;
   let outSum = 0;
   rows.push(['', '前期繰越', '', '', '', opening, '', '', '', '']);
-  // 取り消した取引は載せない（有効な取引だけ）
-  const list = active.filter((t) => t.date >= from && t.date <= to).sort((a2, b2) => a2.date.localeCompare(b2.date) || a2.createdAt.localeCompare(b2.createdAt));
-  for (const t of list) {
-    bal += sign(t);
-    if (t.direction === 'in') inSum += t.amount;
-    else outSum += t.amount;
-    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', bal, t.description, CATEGORY_LABEL[t.category], receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'), rel(t)]);
+  for (const e of entries.filter((x) => x.date >= from && x.date <= to)) {
+    bal += e.signed;
+    if (e.signed > 0) inSum += e.signed;
+    else outSum -= e.signed;
+    rows.push([e.date, e.signed > 0 ? '入金' : '出金', e.who, e.signed > 0 ? e.signed : '', e.signed < 0 ? -e.signed : '', bal, e.text, e.cat, e.receipt, e.rel]);
   }
   rows.push([]);
   rows.push(['', '合計', '', inSum, outSum, '', '', '', '', '']);
@@ -109,4 +107,50 @@ export function receiptsCsv(d: AppData): string {
   const rows: unknown[][] = [['年度', 'レシート番号', '日付', '内容', '購入者・運転手', '金額']];
   for (const r of receiptEntries(d)) rows.push([`${r.fy}年度`, `No.${r.no}`, r.date, r.label, r.person, r.amount]);
   return toCsv(rows);
+}
+
+interface LedgerEntry { date: string; order: string; who: string; signed: number; text: string; cat: string; receipt: string; rel: string }
+
+/**
+ * CSV 用の出納帳の行。
+ * 精算が済んだ当番準備金は「渡した額」「返ってきた額」を載せず、実際の購入（レシート）を出金として載せる
+ * （差し引きは同じなので残高は変わらない）。精算前の準備金は現金が出たままなので「未精算」として残す。
+ */
+export function ledgerEntries(d: AppData, rel: (t: AppData['txs'][number]) => string = () => ''): LedgerEntry[] {
+  const key = (dayId: string, person: string) => `${dayId}|${compact(person)}`;
+  const settled = new Set(prepGroups(d).filter((g) => g.settled).map((g) => key(g.dayId, g.person)));
+  const out: LedgerEntry[] = [];
+  for (const t of d.txs) {
+    if (t.voided) continue;
+    const dayId = t.related?.kind === 'day' ? t.related.id : '';
+    const isPrep = t.category === 'prep' || t.category === 'prepSettle';
+    if (isPrep && settled.has(key(dayId, t.counterparty))) continue; // 購入の行に置き換える
+    out.push({
+      date: t.date,
+      order: t.createdAt,
+      who: t.counterparty,
+      signed: t.direction === 'in' ? t.amount : -t.amount,
+      text: t.category === 'prep' ? `${t.description}（未精算）` : t.description,
+      cat: CATEGORY_LABEL[t.category],
+      receipt: receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'),
+      rel: rel(t),
+    });
+  }
+  // 精算済みの準備金で買ったもの（レシートの金額）
+  for (const e of d.expenses) {
+    if (e.funding !== 'advance' || !e.dayId || !settled.has(key(e.dayId, e.purchaser))) continue;
+    const day = d.days.find((x) => x.id === e.dayId);
+    const act = day?.activities.find((a) => a.id === e.activityId);
+    out.push({
+      date: e.date,
+      order: e.createdAt,
+      who: e.purchaser,
+      signed: -e.amount,
+      text: `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}（当番準備金で購入）`,
+      cat: `経費（${CATEGORY[e.category]}）`,
+      receipt: e.receiptNo ? `No.${e.receiptNo}` : '',
+      rel: day ? `${day.date} ${act ? actLabel(act) : dayTitle(day)}` : '',
+    });
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.order.localeCompare(b.order));
 }
