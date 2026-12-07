@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Check, Field, Modal, NumInput, TopBar, useRecordDate } from '../components/ui';
-import { collectFee, collected, createBills, feeDueDate, outstanding } from '../lib/fees';
+import { collectFee, collected, createBills, feeDueDate, outstanding, removeCollection } from '../lib/fees';
 import { parseRoster } from '../lib/roster';
-import { voidTx } from '../lib/ledger';
 import type { Household } from '../lib/types';
 import { addMonths, fmtDate, monthOf, today, uid, yen } from '../lib/util';
 
@@ -74,7 +73,7 @@ export function Fees() {
                 onClick={() => {
                   const del = bills.filter((b) => b.collections.length === 0);
                   const kept = bills.length - del.length;
-                  if (!del.length) return toast({ text: '回収済みの記録がある月謝袋は削除できません（出納帳で取り消してから）', err: true });
+                  if (!del.length) return toast({ text: '集金済みの記録がある月謝袋は削除できません（先に集金チェックを取り消してください）', err: true });
                   if (!confirm(`${Number(month.slice(5))}月分の月謝袋 ${del.length}件を削除しますか？${kept ? `\n（回収記録がある ${kept}件は残します）` : ''}`)) return;
                   const ids = new Set(del.map((b) => b.id));
                   update((x) => void (x.bills = x.bills.filter((b) => !ids.has(b.id))), `${Number(month.slice(5))}月分の月謝袋を${del.length}件削除しました`);
@@ -125,8 +124,19 @@ export function Fees() {
                         </div>
                         <div className="meta">
                           {h?.children.map((c) => c.name).join('、')}
-                          {b.collections.length > 0 && `・集金日 ${b.collections.map((c) => `${fmtDate(c.date)} ${yen(c.amount)}`).join('、')}`}
                         </div>
+                        {b.collections.map((c) => (
+                          <div key={c.id} className="row" style={{ gap: 6, marginTop: 2 }}>
+                            <span className="chip ok">✓ 集金 {fmtDate(c.date)} {yen(c.amount)}</span>
+                            <button
+                              className="btn small"
+                              style={{ minHeight: 28, padding: '2px 8px' }}
+                              onClick={() => confirm(`${h?.name} の集金（${fmtDate(c.date)} ${yen(c.amount)}）を取り消しますか？`) && update((x) => removeCollection(x, b.id, c.id), '集金チェックを取り消しました')}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ))}
                       </div>
                       <Amt v={rest} />
                     </div>
@@ -138,12 +148,12 @@ export function Fees() {
                       hasCollections={b.collections.length > 0}
                       onSet={(p) => setBill(b.id, p)}
                       onCollect={(amt) => {
-                        let txId = '';
+                        let colId = '';
                         update(
                           (x) => {
-                            txId = collectFee(x, b.id, amt, date).id;
+                            colId = collectFee(x, b.id, amt, date).id;
                           },
-                          () => ({ text: `${h?.name} から ${yen(amt)} 受け取りました`, undo: () => update((x) => voidTx(x, txId, '入力直後の取り消し'), '取り消しました') }),
+                          () => ({ text: `${h?.name} の集金をチェックしました（${yen(amt)}）`, undo: () => update((x) => removeCollection(x, b.id, colId), '取り消しました') }),
                         );
                       }}
                     />
@@ -153,7 +163,7 @@ export function Fees() {
             </ul>
           )}
         </Card>
-        <p className="muted">集金方法は現金のみ。一部だけ受け取った場合は金額を変えて「受取」を押すと、未回収額が残ります。</p>
+        <p className="muted">月謝は集金したかどうかのチェックだけで、現金残高（出納帳）には入りません（集まったら女子の会計係にまとめて渡します）。一部だけ受け取った場合は金額を変えて「受取」を押すと、未回収額が残ります。</p>
       </main>
     </>
   );

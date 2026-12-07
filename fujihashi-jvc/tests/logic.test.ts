@@ -4,7 +4,7 @@ import { parseCarSplit } from '../src/lib/carParser';
 import { parseScheduleText } from '../src/lib/scheduleParser';
 import { sampleCarText, sampleData } from '../src/lib/sample';
 import { addTx, balance, editTx, voidTx } from '../src/lib/ledger';
-import { collectFee, createBills, feeDueDate, outstanding } from '../src/lib/fees';
+import { collectFee, createBills, feeDueDate, moveFeesOffLedger, outstanding, removeCollection } from '../src/lib/fees';
 import { addDuty, applyScheduleChange, calcGas, carsFromParsed, coachNames, collectFare, defaultFare, diffSchedule, driverBase, fareNotice, fareStats, handPrep, newActivity, payDriver, syncDriverPayments } from '../src/lib/day';
 import { prepGroups, settlePrep, settleSelfPaid } from '../src/lib/expense';
 import { rosterPeople, parseRoster } from '../src/lib/roster';
@@ -204,12 +204,16 @@ describe('月謝（家庭単位）', () => {
     d.settings.feeDueRule = 'targetMonthEnd';
     expect(feeDueDate(d, '2027-03')).toBe('2027-03-31');
     const b = d.bills[1];
+    const bal = balance(d);
     collectFee(d, b.id, 2000);
     expect(outstanding(b)).toBe(2000);
     expect(() => collectFee(d, b.id, 3000)).toThrow(/超えて/);
-    const tx = collectFee(d, b.id, 2000);
+    const c = collectFee(d, b.id, 2000);
     expect(outstanding(b)).toBe(0);
-    voidTx(d, tx.id, '誤入力');
+    // 月謝は現金残高・出納帳に入れない（女子の会計係にまとめて渡す）
+    expect(balance(d)).toBe(bal);
+    expect(d.txs.some((t) => t.category === 'fee')).toBe(false);
+    removeCollection(d, b.id, c.id);
     expect(outstanding(b)).toBe(2000);
   });
 });
@@ -334,7 +338,7 @@ describe('2台の同期（結合）', () => {
     collectFee(B, bill.id, outstanding(bill)); // B は月謝を回収
     B.households.push({ id: 'h_new', name: '新家', guardian: '新母', children: [], monthlyFee: 2000, active: true });
     const m = mergeData(baseJson, A, sharedJson(B));
-    expect(m.txs.length).toBe(A.txs.length + 1);
+    expect(m.txs.length).toBe(A.txs.length); // 月謝は出納帳に入らない
     expect(m.households.some((h) => h.id === 'h_new')).toBe(true);
     expect(outstanding(m.bills.find((b) => b.id === bill.id)!)).toBe(0);
     const mr = m.days.find((x) => x.id === dayA.id)!.activities.find((a) => a.id === actA.id)!.cars.flatMap((c) => c.riders).find((r) => r.id === rider.id)!;
@@ -498,5 +502,31 @@ describe('出納帳CSVの残高', () => {
     expect(rows[3][5]).toBe('11218');
     expect(rows.find((r) => r[1] === '期末残高')![5]).toBe(String(balance(d)));
     expect(rows.find((r) => r[1] === '合計')!.slice(3, 5)).toEqual(['2000', '782']);
+  });
+});
+
+describe('以前の版の月謝を出納帳から外す', () => {
+  it('集金チェックは残し、残高から月謝を除く', () => {
+    const d = emptyData();
+    d.settings.feesOffLedger = undefined;
+    d.households = parseRoster('三浦 ゆい, 6年, 三浦母', 2000);
+    createBills(d, '2026-12');
+    const b = d.bills[0];
+    // 以前の版の形（月謝が出納帳に入っている）
+    const t = addTx(d, { date: '2026-12-01', counterparty: '三浦母', amount: 2000, direction: 'in', category: 'fee', description: '12月分 月謝', related: { kind: 'fee', id: b.id } });
+    b.collections.push({ id: 'c1', date: '2026-12-01', amount: 2000, txId: t.id });
+    addTx(d, { date: '2026-12-02', counterparty: '繰越', amount: 5000, direction: 'in', category: 'opening', description: '繰越' });
+    moveFeesOffLedger(d);
+    expect(balance(d)).toBe(5000);
+    expect(outstanding(b)).toBe(0);
+    expect(b.collections[0].txId).toBeUndefined();
+    expect(ledgerCsv(d, '2000-01-01', '2100-01-01')).not.toContain('月謝');
+    // 2回目は何もしない
+    moveFeesOffLedger(d);
+    expect(balance(d)).toBe(5000);
+    // 保存データの読み込み時にも自動で外す
+    const old = JSON.parse(JSON.stringify({ ...d, settings: { ...d.settings, feesOffLedger: undefined } }));
+    old.txs.find((x: { id: string }) => x.id === t.id).voided = undefined;
+    expect(balance(migrate(old))).toBe(5000);
   });
 });

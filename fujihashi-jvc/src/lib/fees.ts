@@ -1,5 +1,5 @@
 import type { AppData, FeeBill } from './types';
-import { addTx, AppError } from './ledger';
+import { AppError } from './ledger';
 import { addMonths, monthEnd, today, uid } from './util';
 
 /** 回収期限（設定のルールによる。未確認のため選択式） */
@@ -27,24 +27,37 @@ export function createBills(d: AppData, month: string, distributedOn?: string): 
   return { created, missing };
 }
 
+/** 月謝の集金チェック（出納帳・現金残高には入れない） */
 export function collectFee(d: AppData, billId: string, amount: number, date = today()) {
   const b = d.bills.find((x) => x.id === billId);
   if (!b) throw new AppError('月謝が見つかりません');
   const rest = outstanding(b);
-  if (rest <= 0) throw new AppError('すでに全額回収済みです');
-  if (amount > rest) throw new AppError(`未回収額（${rest.toLocaleString()}円）を超えています`);
-  const h = d.households.find((x) => x.id === b.householdId);
-  const n = b.collections.length;
-  const tx = addTx(d, {
-    date,
-    counterparty: h?.guardian || h?.name || '',
-    amount,
-    direction: 'in',
-    category: 'fee',
-    description: `${Number(b.month.slice(5))}月分 月謝（${h?.name ?? ''}）${n ? `${n + 1}回目` : ''}`,
-    related: { kind: 'fee', id: b.id },
-    sourceKey: `fee:${b.id}:${n}:${amount}`,
-  });
-  b.collections.push({ id: uid('col_'), date, amount, txId: tx.id });
-  return tx;
+  if (rest <= 0) throw new AppError('すでに全額集金済みです');
+  if (!(amount > 0)) throw new AppError('金額を入力してください');
+  if (amount > rest) throw new AppError(`未集金額（${rest.toLocaleString()}円）を超えています`);
+  const c = { id: uid('col_'), date, amount };
+  b.collections.push(c);
+  return c;
+}
+
+/** 集金チェックの取り消し */
+export function removeCollection(d: AppData, billId: string, collectionId: string) {
+  const b = d.bills.find((x) => x.id === billId);
+  if (!b) throw new AppError('月謝が見つかりません');
+  b.collections = b.collections.filter((c) => c.id !== collectionId);
+}
+
+/**
+ * 以前の版で出納帳に入れていた月謝を外す（集金チェックは残す）。
+ * 取引は「取消」扱いにして履歴を残し、現金残高・CSV からは除く。
+ */
+export function moveFeesOffLedger(d: AppData) {
+  if (d.settings.feesOffLedger) return;
+  const at = new Date().toISOString();
+  for (const t of d.txs) {
+    if (t.category !== 'fee' || t.voided) continue;
+    for (const b of d.bills) for (const c of b.collections) if (c.txId === t.id) delete c.txId;
+    t.voided = { at, by: '自動', reason: '月謝は現金残高に含めない（女子の会計係にまとめて渡す）ため出納帳から外しました' };
+  }
+  d.settings.feesOffLedger = true;
 }

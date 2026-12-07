@@ -1,5 +1,6 @@
 import type { Activity, AppData, Settings } from './types';
 import { addMonths, monthEnd, uid } from './util';
+import { moveFeesOffLedger } from './fees';
 
 export function defaultSettings(): Settings {
   return {
@@ -23,7 +24,8 @@ export function defaultSettings(): Settings {
 }
 
 export function emptyData(): AppData {
-  return { version: 3, settings: defaultSettings(), households: [], bills: [], days: [], expenses: [], prepSettlements: [], txs: [] };
+  return { version: 3, settings: { ...defaultSettings(), feesOffLedger: true }, // 月謝は現金残高に入れない
+    households: [], bills: [], days: [], expenses: [], prepSettlements: [], txs: [] };
 }
 
 /** 保存データの不足項目を補う（旧版のデータは空から開始） */
@@ -53,6 +55,7 @@ export function migrate(raw: unknown): AppData {
   }
   const out = { ...emptyData(), ...d } as AppData;
   out.settings = { ...defaultSettings(), ...d.settings };
+  moveFeesOffLedger(out);
   if (out.settings.referencePerson === '先野') out.settings.referencePerson = '咲乃'; // 旧サンプルの初期値
   // 月謝は前月末が締切（11/30 に12月分）。旧初期値「対象月の末日」で作った期限を1か月前に直す（1回だけ）
   if (!out.settings.feeDueFixed) {

@@ -210,8 +210,8 @@ export function repairLinks(d: AppData) {
   // 取消された取引の印を外す（重複分は残した方へ付け替える）
   for (const t of d.txs) if (t.voided && !replaced.has(t.id)) unlinkTx(d, t.id);
   const fix = (id?: string) => (id && replaced.has(id) ? replaced.get(id) : id);
-  for (const b of d.bills) b.collections = b.collections.filter((c, i, arr) => !replaced.has(c.txId) || !arr.some((x) => x.txId === replaced.get(c.txId)));
-  for (const b of d.bills) for (const c of b.collections) c.txId = fix(c.txId)!;
+  for (const b of d.bills) b.collections = b.collections.filter((c, _i, arr) => !c.txId || !replaced.has(c.txId) || !arr.some((x) => x.txId === replaced.get(c.txId!)));
+  for (const b of d.bills) for (const c of b.collections) if (c.txId) c.txId = fix(c.txId);
   for (const day of d.days)
     for (const a of day.activities) {
       for (const car of a.cars) for (const r of car.riders) r.txId = fix(r.txId);

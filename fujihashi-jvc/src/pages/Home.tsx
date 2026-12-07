@@ -62,7 +62,7 @@ export function Home() {
           <div className="label">現在の現金残高</div>
           <div className="big">{yen(balance(d))}</div>
           <div className="sub">
-            未回収 {yen(sum(o.fees.map(outstanding)) + sum(o.fares.map((f) => f.unpaid.reduce((a, u) => a + u.fare, 0))))} ／ 未払い{' '}
+            交通費の未集金 {yen(sum(o.fares.map((f) => f.unpaid.reduce((a, u) => a + u.fare, 0))))} ／ 未払い{' '}
             {yen(sum(o.driversDue.map((x) => x.amount ?? 0)) + sum(o.preps.map((x) => x.du.amount ?? 0)) + sum(o.selfExp.map((e) => e.amount)))}（残高には含みません）
           </div>
         </section>

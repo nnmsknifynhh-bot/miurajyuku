@@ -32,6 +32,8 @@ export interface Settings {
   feeDueFixed?: boolean; // 月謝の期限ルールを前月末に直したか（移行用）
   autoLockMinutes: number;
   closedThrough?: string;
+  /** 月謝を出納帳（現金残高）から外し済みか */
+  feesOffLedger?: boolean;
   /** レシート番号: 年度の最初の番号（引き継ぎ時にノートの続きから始める）。キーは年度 */
   receiptStart?: Record<string, number>;
 }
@@ -49,7 +51,8 @@ export interface Household {
   note?: string;
 }
 
-export interface FeeCollection { id: ID; date: string; amount: number; txId: ID }
+/** 月謝の集金記録（現金残高には入れない。女子の会計係にまとめて渡す） */
+export interface FeeCollection { id: ID; date: string; amount: number; txId?: ID }
 
 export interface FeeBill {
   id: ID;
