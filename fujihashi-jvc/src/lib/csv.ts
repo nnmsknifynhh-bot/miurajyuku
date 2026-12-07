@@ -27,12 +27,13 @@ export function ledgerCsv(d: AppData, from: string, to: string): string {
     if (t.related.kind === 'expense') return '経費';
     return '月謝';
   };
-  const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '内容', '科目', 'レシート番号', '関連する活動', '記録者', '状態', '修正回数']];
+  const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '内容', '科目', 'レシート番号', '関連する活動']];
   let bal = 0;
-  const list = d.txs.filter((t) => t.date >= from && t.date <= to).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  // 取り消した取引は載せない（有効な取引だけ）
+  const list = d.txs.filter((t) => !t.voided && t.date >= from && t.date <= to).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   for (const t of list) {
-    if (!t.voided) bal += t.direction === 'in' ? t.amount : -t.amount;
-    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', t.description, CATEGORY_LABEL[t.category], receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'), rel(t), t.recorder, t.voided ? `取消（${t.voided.reason}）` : '有効', t.revisions.length]);
+    bal += t.direction === 'in' ? t.amount : -t.amount;
+    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', t.description, CATEGORY_LABEL[t.category], receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'), rel(t)]);
   }
   rows.push([], ['期間内差引', '', '', '', '', bal]);
   return toCsv(rows);

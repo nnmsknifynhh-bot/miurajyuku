@@ -472,3 +472,15 @@ describe('レシート番号（ノートと帳簿をそろえる）', () => {
     expect(receiptEntries(d).some((r) => r.kind === 'parking' && r.amount === 500)).toBe(true);
   });
 });
+
+describe('出納帳CSV', () => {
+  it('記録者・状態・修正回数の列はなく、取り消した取引は載せない', () => {
+    const d = sampleData();
+    const t = addTx(d, { date: '2026-11-10', counterparty: 'テスト取消', amount: 100, direction: 'out', category: 'other', description: 'x' });
+    voidTx(d, t.id, '誤り');
+    const csv = ledgerCsv(d, '2000-01-01', '2100-01-01');
+    const header = csv.split('\r\n')[0];
+    expect(header).not.toMatch(/記録者|状態|修正回数/);
+    expect(csv).not.toContain('テスト取消');
+  });
+});
