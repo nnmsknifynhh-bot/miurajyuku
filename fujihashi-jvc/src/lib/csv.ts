@@ -31,12 +31,14 @@ export function ledgerCsv(d: AppData, from: string, to: string): string {
   const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '残高', '内容', '科目', 'レシート番号', '関連する活動']];
   const entries = ledgerEntries(d, rel);
   // 期間の前までの現金残高（前期繰越）から、行ごとの残高を計算する
-  const opening = entries.filter((e) => e.date < from).reduce((a2, e) => a2 + e.signed, 0);
+  // 科目「繰越」の入金（前年度からの繰越金）は、期間内の日付でも「前期繰越」の行にまとめる
+  const isOpening = (e: LedgerEntry) => e.date < from || (e.opening && e.date <= to);
+  const opening = entries.filter(isOpening).reduce((a2, e) => a2 + e.signed, 0);
   let bal = opening;
   let inSum = 0;
   let outSum = 0;
   rows.push(['', '前期繰越', '', '', '', opening, '', '', '', '']);
-  for (const e of entries.filter((x) => x.date >= from && x.date <= to)) {
+  for (const e of entries.filter((x) => !isOpening(x) && x.date >= from && x.date <= to)) {
     bal += e.signed;
     if (e.signed > 0) inSum += e.signed;
     else outSum -= e.signed;
@@ -109,7 +111,7 @@ export function receiptsCsv(d: AppData): string {
   return toCsv(rows);
 }
 
-interface LedgerEntry { date: string; order: string; who: string; signed: number; text: string; cat: string; receipt: string; rel: string }
+interface LedgerEntry { date: string; order: string; who: string; signed: number; text: string; cat: string; receipt: string; rel: string; opening?: boolean }
 
 /**
  * CSV 用の出納帳の行。
@@ -134,6 +136,7 @@ export function ledgerEntries(d: AppData, rel: (t: AppData['txs'][number]) => st
       cat: CATEGORY_LABEL[t.category],
       receipt: receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'),
       rel: rel(t),
+      opening: t.category === 'opening',
     });
   }
   // 精算済みの準備金で買ったもの（レシートの金額）

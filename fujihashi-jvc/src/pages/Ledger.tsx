@@ -260,6 +260,17 @@ function TxModal(props: { tx: Tx; onClose: () => void }) {
           <Field label="相手"><input type="text" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} /></Field>
           <Field label="金額"><NumInput value={f.amount} onChange={(n) => setF({ ...f, amount: n })} /></Field>
           <Field label="内容"><input type="text" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+          {!t.related && (
+            <Field label="科目（前年度からの繰越金は「繰越」）">
+              <select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as TxCategory })}>
+                {CATS.filter((c) => c === 'other' || c === 'opening' || c === f.category).map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORY_LABEL[c]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="修正理由（必須）"><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <button className="btn primary" disabled={!reason.trim()} onClick={() => update((x) => editTx(x, t.id, f, reason), '修正しました（履歴に残ります）') && setEdit(false)}>
             修正を保存

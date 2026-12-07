@@ -562,3 +562,17 @@ describe('出納帳CSVの当番準備金', () => {
     expect(r.find((x) => x[1] === '期末残高')![5]).toBe(String(48294 - 2000));
   });
 });
+
+describe('前期繰越金', () => {
+  it('科目「繰越」の入金はCSVの前期繰越の行にまとめる', () => {
+    const d = emptyData();
+    const t = addTx(d, { date: '2026-12-01', counterparty: '女子会計', amount: 48294, direction: 'in', category: 'other', description: '女子会計から' });
+    editTx(d, t.id, { category: 'opening', description: '前期繰越金' }, '前期繰越金に訂正');
+    addTx(d, { date: '2026-12-07', counterparty: '高橋', amount: 2000, direction: 'out', category: 'other', description: 'x' });
+    const r = ledgerCsv(d, '2026-12-01', '2026-12-31').replace('﻿', '').split('\r\n').map((x) => x.split(','));
+    expect(r[1].slice(1, 6)).toEqual(['前期繰越', '', '', '', '48294']);
+    expect(r.flat().join()).not.toContain('前期繰越金,');
+    expect(r.find((x) => x[1] === '合計')!.slice(3, 5)).toEqual(['0', '2000']);
+    expect(r.find((x) => x[1] === '期末残高')![5]).toBe('46294');
+  });
+});
