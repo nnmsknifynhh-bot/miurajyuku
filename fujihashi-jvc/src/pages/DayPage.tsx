@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
-import { actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -240,7 +240,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                   <Amt v={d.txs.find((t) => t.id === du.handedTxId)?.amount ?? 0} />
                 ) : (
                   <div className={du.amount === null ? 'needs' : ''} style={{ borderRadius: 10 }}>
-                    <NumInput value={du.amount ?? undefined} placeholder="金額" onChange={(n) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.amount = n))} />
+                    <NumInput value={du.amount ?? undefined} placeholder="金額" onChange={(n) => mut((x) => void (x.duties.find((y) => y.id === du.id)!.amount = n))} onClear={() => mut((x) => void (x.duties.find((y) => y.id === du.id)!.amount = null))} />
                   </div>
                 )}
               </div>
@@ -360,7 +360,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                     </select>
                     {!noCollect && (
                     <div className="amt-in" title="個別の金額（空欄で規定額）">
-                      <NumInput value={r.amountOverride} placeholder={defaultFare(s, a, r.role) === null ? '要確認' : String(defaultFare(s, a, r.role))} onChange={(n) => setR((y) => void (y.amountOverride = n))} />
+                      <NumInput value={r.amountOverride} placeholder={defaultFare(s, a, r.role) === null ? '要確認' : String(defaultFare(s, a, r.role))} onChange={(n) => setR((y) => void (y.amountOverride = n))} onClear={() => setR((y) => void delete y.amountOverride)} />
                     </div>
                     )}
                     {noCollect ? null : r.txId ? (
@@ -412,12 +412,28 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
             <GasCalculator act={a} disabled={a.driverPay.confirmed} onApply={(c) => mut((x) => void ((x.driverPay.gasYen = c.result), (x.driverPay.gasCalc = c)), 'ガソリン代に計算結果を入れました')} onDistance={(km, rt) => mut((x) => void ((x.driverPay.distanceKm = km), (x.driverPay.roundTrip = rt)))} />
             <div className="row">
               <Field label="ガソリン代（円）">
-                <NumInput value={a.driverPay.gasYen} onChange={(n) => !a.driverPay.confirmed && mut((x) => void ((x.driverPay.gasYen = n), (x.driverPay.gasCalc = undefined)))} />
+                <NumInput
+                  value={a.driverPay.gasYen}
+                  disabled={a.driverPay.confirmed}
+                  onChange={(n) => mut((x) => void ((x.driverPay.gasYen = n), (x.driverPay.gasCalc = undefined)))}
+                  onClear={() => mut((x) => void ((x.driverPay.gasYen = undefined), (x.driverPay.gasCalc = undefined)))}
+                />
               </Field>
               <Field label="往復高速代（円）">
-                <NumInput value={a.driverPay.tollRoundTripYen} onChange={(n) => !a.driverPay.confirmed && mut((x) => void (x.driverPay.tollRoundTripYen = n))} />
+                {a.usesHighway === false ? (
+                  <input type="text" value="高速なし（0円）" disabled />
+                ) : (
+                  <NumInput
+                    value={a.driverPay.tollRoundTripYen}
+                    placeholder="0"
+                    disabled={a.driverPay.confirmed}
+                    onChange={(n) => mut((x) => void (x.driverPay.tollRoundTripYen = n))}
+                    onClear={() => mut((x) => void (x.driverPay.tollRoundTripYen = undefined))}
+                  />
+                )}
               </Field>
             </div>
+            {a.driverPay.confirmed && <div className="muted">金額を直すときは「確定解除」を押してから入力してください。</div>}
             {a.driverPay.gasCalc && (
               <div className="muted">
                 計算: {a.driverPay.gasCalc.totalKm}km（{a.driverPay.gasCalc.roundTrip ? '往復' : '片道'}）÷ {a.driverPay.gasCalc.kmPerL}km/L × {a.driverPay.gasCalc.pricePerL}円/L = {yen(a.driverPay.gasCalc.result)}
@@ -426,7 +442,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
             {a.driverPay.confirmed ? (
               <div className="row">
                 <div className="alert info" style={{ flex: 1 }}>
-                  確定: 1人あたり {yen(base ?? 0)}（ガソリン {yen(a.driverPay.gasYen)} ＋ 高速 {yen(a.driverPay.tollRoundTripYen ?? 0)}）
+                  確定: 1人あたり {yen(base ?? 0)}（ガソリン {yen(a.driverPay.gasYen)} ＋ 高速 {a.usesHighway === false ? 'なし 0円' : yen(tollYen(a))}）
                 </div>
                 <button className="btn small" disabled={a.driverPay.payments.some((p) => p.txId)} onClick={() => mut((x) => void (x.driverPay.confirmed = false))}>
                   確定解除
@@ -448,7 +464,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                     </div>
                     {!p.txId && (
                       <div style={{ width: 96 }}>
-                        <NumInput value={p.amountOverride} placeholder={base === null ? '未確定' : String(base)} onChange={(n) => mut((x) => void (x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride = n))} />
+                        <NumInput value={p.amountOverride} placeholder={base === null ? '未確定' : String(base)} onChange={(n) => mut((x) => void (x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride = n))} onClear={() => mut((x) => void delete x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride)} />
                       </div>
                     )}
                     {p.txId ? (

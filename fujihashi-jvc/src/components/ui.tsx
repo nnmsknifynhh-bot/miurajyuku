@@ -84,7 +84,8 @@ export function Field(props: { label: string; children: ReactNode; style?: React
   );
 }
 
-export function NumInput(props: { value: number | undefined; onChange: (n: number) => void; placeholder?: string; step?: number }) {
+/** 数字の入力。onClear を渡すと、欄を空にしたときに「未入力」に戻せる */
+export function NumInput(props: { value: number | undefined; onChange: (n: number) => void; onClear?: () => void; placeholder?: string; step?: number; disabled?: boolean }) {
   const [s, setS] = useState(props.value === undefined ? '' : String(props.value));
   useEffect(() => {
     setS((cur) => (Number(cur) === props.value ? cur : props.value === undefined ? '' : String(props.value)));
@@ -96,10 +97,12 @@ export function NumInput(props: { value: number | undefined; onChange: (n: numbe
       step={props.step ?? 1}
       value={s}
       placeholder={props.placeholder}
+      disabled={props.disabled}
       onChange={(e) => {
         setS(e.target.value);
         const n = Number(e.target.value);
-        if (e.target.value !== '' && Number.isFinite(n)) props.onChange(n);
+        if (e.target.value === '') props.onClear?.();
+        else if (Number.isFinite(n)) props.onChange(n);
       }}
     />
   );

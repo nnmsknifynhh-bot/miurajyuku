@@ -386,3 +386,15 @@ describe('2台の同期（結合）', () => {
     expect(() => decodeCode('abc')).toThrow(/形式/);
   });
 });
+
+describe('運転手への高速代', () => {
+  it('高速利用「なし」なら高速代の欄に数字が残っていても0円', () => {
+    const d = sampleData();
+    const act = d.days.flatMap((x) => x.activities).find((a) => a.cars.length)!;
+    Object.assign(act.driverPay, { gasYen: 782, tollRoundTripYen: 2, confirmed: true });
+    act.usesHighway = true;
+    expect(driverBase(act)).toBe(784);
+    act.usesHighway = false;
+    expect(driverBase(act)).toBe(782);
+  });
+});

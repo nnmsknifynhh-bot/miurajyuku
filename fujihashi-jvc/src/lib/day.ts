@@ -132,7 +132,12 @@ export function drivers(act: Activity): string[] {
 export function driverBase(act: Activity): number | null {
   const p = act.driverPay;
   if (!p.confirmed || p.gasYen === undefined) return null;
-  return (p.gasYen ?? 0) + (p.tollRoundTripYen ?? 0);
+  return (p.gasYen ?? 0) + tollYen(act);
+}
+
+/** 高速代（高速利用「なし」の活動では欄に数字が残っていても0円） */
+export function tollYen(act: Activity): number {
+  return act.usesHighway === false ? 0 : (act.driverPay.tollRoundTripYen ?? 0);
 }
 
 /** 運転手リストと支払い行を同期（既存の支払い記録は消さない） */
