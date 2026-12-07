@@ -398,3 +398,41 @@ describe('運転手への高速代', () => {
     expect(driverBase(act)).toBe(782);
   });
 });
+
+import { parkingDue, payParking } from '../src/lib/day';
+
+describe('運転手ごとの駐車代', () => {
+  const setup = () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.length))!;
+    const act = day.activities.find((a) => a.cars.length)!;
+    syncDriverPayments(act);
+    Object.assign(act.driverPay, { gasYen: 748, confirmed: true });
+    act.usesHighway = false;
+    return { d, day, act };
+  };
+  it('交通費と駐車代を一緒に支払う（運転手ごとに違う金額）', () => {
+    const { d, day, act } = setup();
+    const [p1, p2] = act.driverPay.payments;
+    p1.parkingYen = 500;
+    const bal = balance(d);
+    expect(payDriver(d, day.id, act.id, p1.id).amount).toBe(1248);
+    expect(payDriver(d, day.id, act.id, p2.id).amount).toBe(748);
+    expect(balance(d)).toBe(bal - 1248 - 748);
+    expect(parkingDue(p1)).toBe(0);
+  });
+  it('支払後に報告された駐車代を追加で支払う・取消で戻る', () => {
+    const { d, day, act } = setup();
+    const p = act.driverPay.payments[0];
+    payDriver(d, day.id, act.id, p.id);
+    p.parkingYen = 300;
+    expect(parkingDue(p)).toBe(300);
+    const tx = payParking(d, day.id, act.id, p.id);
+    expect(tx.amount).toBe(300);
+    expect(parkingDue(p)).toBe(0);
+    expect(() => payParking(d, day.id, act.id, p.id)).toThrow();
+    voidTx(d, tx.id, '誤り');
+    expect(p.parkingTxId).toBeUndefined();
+    expect(parkingDue(p)).toBe(300);
+  });
+});

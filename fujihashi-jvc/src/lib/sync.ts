@@ -215,7 +215,10 @@ export function repairLinks(d: AppData) {
   for (const day of d.days)
     for (const a of day.activities) {
       for (const car of a.cars) for (const r of car.riders) r.txId = fix(r.txId);
-      for (const p of a.driverPay.payments) p.txId = fix(p.txId);
+      for (const p of a.driverPay.payments) {
+        p.txId = fix(p.txId);
+        p.parkingTxId = fix(p.parkingTxId);
+      }
       for (const du of a.duties) du.handedTxId = fix(du.handedTxId);
     }
   for (const e of d.expenses) e.settleTxId = fix(e.settleTxId);
@@ -233,7 +236,10 @@ export function repairLinks(d: AppData) {
       const day = d.days.find((x) => x.id === rel.id);
       for (const a of day?.activities ?? []) {
         for (const car of a.cars) for (const r of car.riders) if (r.id === rel.subId && !r.txId) r.txId = t.id;
-        for (const p of a.driverPay.payments) if (p.id === rel.subId && !p.txId) p.txId = t.id;
+        for (const p of a.driverPay.payments) {
+          if (p.id === rel.subId && !p.txId) p.txId = t.id;
+          if (`${p.id}:parking` === rel.subId && !p.parkingTxId) p.parkingTxId = t.id;
+        }
         for (const du of a.duties) if (du.id === rel.subId && !du.handedTxId) du.handedTxId = t.id;
       }
     }

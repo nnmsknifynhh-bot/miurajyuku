@@ -4,7 +4,7 @@ import { SyncBadge } from '../components/SyncCard';
 import { Amt, Card, TopBar } from '../components/ui';
 import { activeTxs, balance, CATEGORY_LABEL } from '../lib/ledger';
 import { outstanding } from '../lib/fees';
-import { actLabel, driverBase, fareStats } from '../lib/day';
+import { actLabel, driverBase, fareStats, parkingDue } from '../lib/day';
 import { prepGroups } from '../lib/expense';
 import { dayLabel } from '../lib/holidays';
 import { fmtDate, monthOf, today, yen } from '../lib/util';
@@ -18,7 +18,16 @@ export function useOutstanding() {
     const st = fareStats(d.settings, act);
     return st.unpaid.length || (st.unknown.length && act.cars.length) ? [{ day, act, ...st }] : [];
   });
-  const driversDue = acts.flatMap(({ day, act }) => act.driverPay.payments.filter((p) => !p.txId).map((p) => ({ day, act, p, amount: p.amountOverride ?? driverBase(act) })));
+  const driversDue = acts.flatMap(({ day, act }) =>
+    act.driverPay.payments.flatMap((p) => {
+      if (!p.txId) {
+        const fare = p.amountOverride ?? driverBase(act);
+        return [{ day, act, p, amount: fare === null ? null : fare + (p.parkingYen ?? 0) }];
+      }
+      const due = parkingDue(p);
+      return due > 0 ? [{ day, act, p, amount: due as number | null }] : [];
+    }),
+  );
   const preps = acts.flatMap(({ day, act }) => act.duties.filter((du) => !du.cancelled && !du.handedTxId).map((du) => ({ day, act, du })));
   const selfExp = d.expenses.filter((e) => e.funding === 'self' && !e.settleTxId);
   const prepSet = prepGroups(d).filter((g) => !g.settled && (g.spent > 0 || d.days.find((x) => x.id === g.dayId)!.date < t));

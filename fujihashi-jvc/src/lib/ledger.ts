@@ -73,7 +73,13 @@ export function unlinkTx(d: AppData, id: string) {
   for (const day of d.days)
     for (const a of day.activities) {
       for (const c of a.cars) for (const r of c.riders) if (r.txId === id) delete r.txId;
-      for (const p of a.driverPay.payments) if (p.txId === id) delete p.txId;
+      for (const p of a.driverPay.payments) {
+        if (p.txId === id) {
+          delete p.txId;
+          delete p.parkingIncluded;
+        }
+        if (p.parkingTxId === id) delete p.parkingTxId;
+      }
       for (const du of a.duties) if (du.handedTxId === id) delete du.handedTxId;
     }
   for (const e of d.expenses) if (e.settleTxId === id) delete e.settleTxId;

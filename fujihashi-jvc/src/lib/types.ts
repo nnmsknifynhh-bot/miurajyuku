@@ -84,7 +84,15 @@ export interface Rider {
 
 export interface Car { id: ID; name: string; riders: Rider[]; selfDrive?: boolean } // 運転手も role=driver で含む。selfDrive = 【自車】（交通費なし）
 
-export interface DriverPayment { id: ID; driverName: string; amountOverride?: number; txId?: ID }
+export interface DriverPayment {
+  id: ID;
+  driverName: string;
+  amountOverride?: number; // 交通費の個別金額（空欄なら基準車両と同額）
+  parkingYen?: number; // その運転手が払った駐車代（運転手ごとに報告）
+  parkingIncluded?: number; // 交通費と一緒に支払った駐車代
+  txId?: ID; // 交通費（＋駐車代）の支払い
+  parkingTxId?: ID; // あとから駐車代だけを支払った記録
+}
 
 export interface GasCalc { roundTrip: boolean; totalKm: number; kmPerL: number; pricePerL: number; result: number; at: string }
 

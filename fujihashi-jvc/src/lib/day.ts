@@ -1,4 +1,4 @@
-import type { Activity, AppData, Car, DayPage, Rider, Role, Settings } from './types';
+import type { Activity, AppData, Car, DayPage, DriverPayment, Rider, Role, Settings } from './types';
 import { addTx, AppError } from './ledger';
 import { classify, compact, matchPeople, type CarSplitResult, type RosterPerson } from './carParser';
 import type { ScheduleItem } from './scheduleParser';
@@ -153,19 +153,48 @@ export function payDriver(d: AppData, dayId: string, actId: string, paymentId: s
   const p = act.driverPay.payments.find((x) => x.id === paymentId);
   if (!p) throw new AppError('支払い先が見つかりません');
   if (p.txId) throw new AppError('すでに支払い済みです');
-  const amount = p.amountOverride ?? driverBase(act);
-  if (amount === null) throw new AppError('基準車両のガソリン代・高速代を確定してください');
+  const fare = p.amountOverride ?? driverBase(act);
+  if (fare === null) throw new AppError('基準車両のガソリン代・高速代を確定してください');
+  const parking = p.parkingYen ?? 0;
   const tx = addTx(d, {
     date,
     counterparty: p.driverName,
-    amount,
+    amount: fare + parking,
     direction: 'out',
     category: 'driver',
-    description: `${fmtDate(day.date)} ${actLabel(act)} 運転手交通費`,
+    description: `${fmtDate(day.date)} ${actLabel(act)} 運転手交通費${parking ? `（交通費${fare}円＋駐車代${parking}円）` : ''}`,
     related: { kind: 'day', id: day.id, subId: p.id, activityId: act.id },
     sourceKey: `driver:${day.id}:${p.id}`,
   });
   p.txId = tx.id;
+  p.parkingIncluded = parking;
+  return tx;
+}
+
+/** 交通費を払ったあとに報告された駐車代（まだ払っていない分） */
+export function parkingDue(p: DriverPayment): number {
+  if (!p.txId || p.parkingTxId) return 0;
+  return Math.max(0, (p.parkingYen ?? 0) - (p.parkingIncluded ?? 0));
+}
+
+/** 駐車代だけをあとから支払う */
+export function payParking(d: AppData, dayId: string, actId: string, paymentId: string, date = today()) {
+  const { day, act } = findAct(d, dayId, actId);
+  const p = act.driverPay.payments.find((x) => x.id === paymentId);
+  if (!p) throw new AppError('支払い先が見つかりません');
+  const due = parkingDue(p);
+  if (due <= 0) throw new AppError('支払う駐車代がありません');
+  const tx = addTx(d, {
+    date,
+    counterparty: p.driverName,
+    amount: due,
+    direction: 'out',
+    category: 'driver',
+    description: `${fmtDate(day.date)} ${actLabel(act)} 駐車代`,
+    related: { kind: 'day', id: day.id, subId: `${p.id}:parking`, activityId: act.id },
+    sourceKey: `parking:${day.id}:${p.id}`,
+  });
+  p.parkingTxId = tx.id;
   return tx;
 }
 

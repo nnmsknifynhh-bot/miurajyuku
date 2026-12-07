@@ -454,30 +454,60 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
               </button>
             )}
             <ul className="list">
+              <li className="muted" style={{ borderTop: 0 }}>駐車代は運転手ごとに入力し、交通費と一緒に支払います。支払後に直すときは、出納帳でその支払いを取り消してから入力し直してください。</li>
               {a.driverPay.payments.map((p) => {
-                const amt = p.amountOverride ?? base;
+                const fare = p.amountOverride ?? base;
+                const parking = p.parkingYen ?? 0;
+                const total = fare === null ? null : fare + parking;
+                const paidTx = d.txs.find((t) => t.id === p.txId);
+                const parkTx = d.txs.find((t) => t.id === p.parkingTxId);
+                const setP = (fn: (y: typeof p) => void) => mut((x) => fn(x.driverPay.payments.find((y) => y.id === p.id)!));
                 return (
-                  <li key={p.id}>
-                    <div className="main">
-                      <div className="title">{p.driverName}</div>
-                      <div className="meta">{p.amountOverride !== undefined ? '個別金額' : '基準車両と同額'}</div>
-                    </div>
-                    {!p.txId && (
-                      <div style={{ width: 96 }}>
-                        <NumInput value={p.amountOverride} placeholder={base === null ? '未確定' : String(base)} onChange={(n) => mut((x) => void (x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride = n))} onClear={() => mut((x) => void delete x.driverPay.payments.find((y) => y.id === p.id)!.amountOverride)} />
+                  <li key={p.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                    <div className="row" style={{ flexWrap: 'nowrap' }}>
+                      <div className="main">
+                        <div className="title">{p.driverName}</div>
+                        <div className="meta">
+                          {p.amountOverride !== undefined ? '交通費は個別金額' : '交通費は基準車両と同額'}
+                          {total !== null && !p.txId && `・合計 ${yen(total)}`}
+                        </div>
                       </div>
-                    )}
-                    {p.txId ? (
-                      <span className="chip ok">
-                        支払済 {fmtDate(d.txs.find((t) => t.id === p.txId)?.date)} {yen(d.txs.find((t) => t.id === p.txId)?.amount)}
-                      </span>
-                    ) : amt === null ? (
-                      <span className="chip warn">未確定</span>
-                    ) : (
-                      <button className="pay" onClick={() => withUndo(`${p.driverName} へ ${yen(amt)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
-                        支払う
-                      </button>
-                    )}
+                      {paidTx ? (
+                        <span className="chip ok">
+                          支払済 {fmtDate(paidTx.date)} {yen(paidTx.amount)}
+                        </span>
+                      ) : total === null ? (
+                        <span className="chip warn">未確定</span>
+                      ) : (
+                        <button className="pay" onClick={() => withUndo(`${p.driverName} へ ${yen(total)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
+                          支払う
+                        </button>
+                      )}
+                    </div>
+                    <div className="row" style={{ flexWrap: 'nowrap' }}>
+                      <label className="field" style={{ flex: 1 }}>
+                        交通費（円）
+                        <NumInput
+                          value={p.amountOverride}
+                          placeholder={base === null ? '未確定' : String(base)}
+                          disabled={!!p.txId}
+                          onChange={(n) => setP((y) => void (y.amountOverride = n))}
+                          onClear={() => setP((y) => void delete y.amountOverride)}
+                        />
+                      </label>
+                      <label className="field" style={{ flex: 1 }}>
+                        🅿️ 駐車代（円）
+                        <NumInput
+                          value={p.parkingYen}
+                          placeholder="0"
+                          disabled={!!p.txId}
+                          onChange={(n) => setP((y) => void (y.parkingYen = n))}
+                          onClear={() => setP((y) => void delete y.parkingYen)}
+                        />
+                      </label>
+                    </div>
+                    {p.txId && (p.parkingIncluded ?? 0) > 0 && <div className="muted">うち駐車代 {yen(p.parkingIncluded)}（交通費と一緒に支払済み）</div>}
+                    {parkTx && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>駐車代 支払済 {fmtDate(parkTx.date)} {yen(parkTx.amount)}</span>}
                   </li>
                 );
               })}
