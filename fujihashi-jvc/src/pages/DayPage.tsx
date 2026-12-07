@@ -454,7 +454,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
               </button>
             )}
             <ul className="list">
-              <li className="muted" style={{ borderTop: 0 }}>駐車代は運転手ごとに入力し、交通費と一緒に支払います。支払後に直すときは、出納帳でその支払いを取り消してから入力し直してください。</li>
+              <li className="muted" style={{ borderTop: 0 }}>P代（駐車代）は運転手ごとに入力し、交通費と一緒に支払います。支払後に直すときは、出納帳でその支払いを取り消してから入力し直してください。</li>
               {a.driverPay.payments.map((p) => {
                 const fare = p.amountOverride ?? base;
                 const parking = p.parkingYen ?? 0;
@@ -464,34 +464,15 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                 const setP = (fn: (y: typeof p) => void) => mut((x) => fn(x.driverPay.payments.find((y) => y.id === p.id)!));
                 return (
                   <li key={p.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-                    <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                      <div className="main">
-                        <div className="title">{p.driverName}</div>
-                        <div className="meta">{p.amountOverride !== undefined ? '交通費は個別金額' : '交通費は基準車両と同額'}</div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div className="muted" style={{ fontSize: 12 }}>{paidTx ? '支払った金額' : '支払う合計'}</div>
-                        <div className="amt" style={{ fontSize: 24, lineHeight: 1.2, color: paidTx ? 'var(--ok)' : 'var(--text)' }}>{paidTx ? yen(paidTx.amount) : total === null ? '未確定' : yen(total)}</div>
-                        {!paidTx && total !== null && parking > 0 && (
-                          <div className="muted" style={{ fontSize: 12 }}>
-                            交通費 {yen(fare ?? 0)} ＋ 駐車代 {yen(parking)}
-                          </div>
-                        )}
+                    <div>
+                      <div className="title">{p.driverName}</div>
+                      <div className="meta">
+                        {p.amountOverride !== undefined ? '交通費（個別）' : '交通費は基準車両と同額'}・<b>{fare === null ? '未確定' : yen(fare)}</b>
                       </div>
                     </div>
-                    <div className="row" style={{ flexWrap: 'nowrap' }}>
-                      <label className="field" style={{ flex: 1 }}>
-                        交通費（円）
-                        <NumInput
-                          value={p.amountOverride}
-                          placeholder={base === null ? '未確定' : String(base)}
-                          disabled={!!p.txId}
-                          onChange={(n) => setP((y) => void (y.amountOverride = n))}
-                          onClear={() => setP((y) => void delete y.amountOverride)}
-                        />
-                      </label>
-                      <label className="field" style={{ flex: 1 }}>
-                        🅿️ 駐車代（円）
+                    <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end', gap: 10 }}>
+                      <label className="field" style={{ flex: '1 1 0', minWidth: 0 }}>
+                        🅿️ P代（円）
                         <NumInput
                           value={p.parkingYen}
                           placeholder="0"
@@ -500,20 +481,28 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                           onClear={() => setP((y) => void delete y.parkingYen)}
                         />
                       </label>
+                      <div style={{ flex: '1 1 0', minWidth: 0 }}>
+                        {paidTx ? (
+                          <div className="pay done" style={{ width: '100%', minHeight: 56, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 4 }}>
+                            <span style={{ fontSize: 12 }}>✓ 支払済 {fmtDate(paidTx.date)}</span>
+                            <span style={{ fontSize: 18 }}>{yen(paidTx.amount)}</span>
+                          </div>
+                        ) : total === null ? (
+                          <div className="chip warn" style={{ width: '100%', padding: '10px 4px', whiteSpace: 'normal' }}>金額を確定すると支払えます</div>
+                        ) : (
+                          <button
+                            className="btn ok"
+                            style={{ width: '100%', minHeight: 56, flexDirection: 'column', gap: 0, padding: 4 }}
+                            onClick={() => withUndo(`${p.driverName} へ ${yen(total)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}
+                          >
+                            <span style={{ fontSize: 12, fontWeight: 600 }}>合計（タップで支払う）</span>
+                            <span style={{ fontSize: 20 }}>{yen(total)}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    {paidTx ? (
-                      <span className="chip ok" style={{ alignSelf: 'flex-start' }}>
-                        ✓ 支払済 {fmtDate(paidTx.date)}
-                      </span>
-                    ) : total === null ? (
-                      <span className="chip warn" style={{ alignSelf: 'flex-start' }}>基準車両の金額を確定すると支払えます</span>
-                    ) : (
-                      <button className="btn ok block" onClick={() => withUndo(`${p.driverName} へ ${yen(total)} 支払いました`, (x) => payDriver(x, day.id, a.id, p.id, date).id)}>
-                        💴 {yen(total)} を支払う
-                      </button>
-                    )}
-                    {p.txId && (p.parkingIncluded ?? 0) > 0 && <div className="muted">うち駐車代 {yen(p.parkingIncluded)}（交通費と一緒に支払済み）</div>}
-                    {parkTx && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>駐車代 支払済 {fmtDate(parkTx.date)} {yen(parkTx.amount)}</span>}
+                    {p.txId && (p.parkingIncluded ?? 0) > 0 && <div className="muted">うち P代 {yen(p.parkingIncluded)}</div>}
+                    {parkTx && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>P代 支払済 {fmtDate(parkTx.date)} {yen(parkTx.amount)}</span>}
                   </li>
                 );
               })}
