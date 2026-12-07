@@ -136,7 +136,7 @@ export function SyncCard() {
         {mode === 'start' && (
           <div className="stack">
             <b>1人目: 保存先（Firebase）を用意して共有を始める</b>
-            <div className="alert warn">共有を始めるのは<b>1人だけ</b>です。もう1人の会計係はこのボタンを押さず、「共有コードで参加（2人目）」を使ってください。2人とも押すと、別々の共有になってしまいます。</div>
+            <div className="alert warn" style={{ display: 'block' }}>共有を始めるのは<b>1人だけ</b>です。もう1人の会計係はこのボタンを押さず、「共有コードで参加（2人目）」を使ってください。2人とも押すと、別々の共有になってしまいます。</div>
             <ol className="muted" style={{ paddingLeft: 18, margin: 0 }}>
               <li>
                 パソコンで{' '}
@@ -174,7 +174,7 @@ export function SyncCard() {
         {mode === 'join' && (
           <div className="stack">
             <b>2人目: 共有コードを貼り付けて参加</b>
-            <div className="alert warn">この端末のデータは、共有データで置き換わります（今のデータは端末内に退避されます）。</div>
+            <div className="alert warn" style={{ display: 'block' }}>この端末のデータは、共有データで置き換わります（今のデータは端末内に退避されます）。</div>
             <textarea value={code} onChange={(e) => setCode(e.target.value)} placeholder="JVC1. で始まる共有コード" style={{ minHeight: 90 }} />
             <div className="fab-row">
               <button className="btn" onClick={() => setMode('none')}>
