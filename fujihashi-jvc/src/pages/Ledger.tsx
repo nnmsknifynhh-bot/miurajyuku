@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui';
 import { addTx, balance, CATEGORY_LABEL, currentFiscal, editTx, summarizeByCategory, summarizeByMonth, voidTx } from '../lib/ledger';
+import { receiptNosForTx } from '../lib/receipts';
 import { download, ledgerCsv } from '../lib/csv';
 import type { Tx, TxCategory } from '../lib/types';
 import { addMonths, fiscalRange, fmtDate, fmtMonth, monthOf, today, yen } from '../lib/util';
@@ -113,7 +114,7 @@ export function Ledger() {
                     <div className="main">
                       <div className={`title ${t.voided ? 'void' : ''}`}>{t.description || CATEGORY_LABEL[t.category]}</div>
                       <div className="meta">
-                        {fmtDate(t.date)}・{t.counterparty}・{CATEGORY_LABEL[t.category]}
+                        {receiptNosForTx(d, t).length > 0 && <span className="chip info">{receiptNosForTx(d, t).map((n) => `No.${n}`).join('・')}</span>} {fmtDate(t.date)}・{t.counterparty}・{CATEGORY_LABEL[t.category]}
                         {t.revisions.length > 0 && <span className="chip warn">修正{t.revisions.length}</span>}
                         {t.voided && <span className="chip bad">取消</span>}
                       </div>

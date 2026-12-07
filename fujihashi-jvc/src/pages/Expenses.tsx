@@ -8,11 +8,13 @@ import { shrinkImage } from '../lib/image';
 import { saveImage } from '../lib/vault';
 import { voidTx } from '../lib/ledger';
 import type { Expense, ExpenseCategory, Funding } from '../lib/types';
-import { diffDays, fmtDate, nowIso, today, uid, yen } from '../lib/util';
+import { diffDays, fiscalYearOf, fmtDate, nowIso, today, uid, yen } from '../lib/util';
+import { nextReceiptNo, receiptEntries, receiptProblems } from '../lib/receipts';
+import { Check } from '../components/ui';
 
 export function Expenses() {
   const { data: d } = useStore();
-  const [f, setF] = useState<'open' | 'all'>('open');
+  const [f, setF] = useState<'open' | 'all' | 'receipts'>('open');
   const list = [...d.expenses]
     .filter((e) => f === 'all' || (e.funding === 'self' ? !e.settleTxId : !d.prepSettlements.some((p) => p.dayId === e.dayId)))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -20,7 +22,10 @@ export function Expenses() {
     <>
       <TopBar title="経費・レシート" right={<a className="btn small primary" href="#/expense/new">＋経費を登録</a>} />
       <main>
-        <Seg value={f} onChange={setF} options={[['open', '未精算'], ['all', 'すべて']]} />
+        <Seg value={f} onChange={setF} options={[['open', '未精算'], ['all', 'すべて'], ['receipts', 'レシート番号順']]} />
+        {f === 'receipts' ? (
+          <ReceiptList />
+        ) : (
         <Card>
           {list.length === 0 ? (
             <div className="empty">{f === 'open' ? '未精算の経費はありません' : '経費は未登録です'}</div>
@@ -33,7 +38,7 @@ export function Expenses() {
                   <li key={e.id} onClick={() => go(`/expense/${e.id}`)} style={{ cursor: 'pointer' }}>
                     <div className="main">
                       <div className="title">
-                        {e.purchaser}：{e.items || CATEGORY[e.category]} {e.review.length > 0 && <span className="chip warn">要確認</span>}
+                        {e.receiptNo && <span className="chip info">No.{e.receiptNo}</span>} {e.purchaser}：{e.items || CATEGORY[e.category]} {e.review.length > 0 && <span className="chip warn">要確認</span>}
                       </div>
                       <div className="meta">
                         {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{e.funding === 'advance' ? '準備金から' : '立て替え'}
@@ -49,6 +54,7 @@ export function Expenses() {
             </ul>
           )}
         </Card>
+        )}
         <p className="muted">当番以外の保護者が購入した分も、購入者名を入れて登録できます。「準備金から」の購入は、活動ページの「準備金の差額精算」でまとめて精算します。</p>
       </main>
     </>
@@ -74,6 +80,7 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
         dayId: initDay?.id,
         activityId: initAct?.id,
         receiptIds: [],
+        receiptNo: nextReceiptNo(d, initDay?.date ?? today()),
         review: [],
         createdAt: nowIso(),
       },
@@ -115,6 +122,8 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
       if (i >= 0) {
         if (x.expenses[i].settleTxId) throw new Error('精算済みの経費は変更できません（出納帳で取り消してから）');
         x.expenses[i] = e;
+        // 同じレシートを分けた明細は番号をそろえる
+        if (e.receiptGroup) for (const y of x.expenses) if (y.receiptGroup === e.receiptGroup && !y.settleTxId) y.receiptNo = e.receiptNo;
       } else x.expenses.push({ ...e, receiptGroup: group }, ...lines);
     }, lines.length ? `${lines.length + 1}件に分けて保存しました（合計 ${yen(total)}）` : '保存しました');
     if (ok) history.back();
@@ -125,6 +134,14 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
       <TopBar title={existing ? '経費の編集' : '経費の登録'} back={initDay ? (initAct ? `/day/${initDay.id}/${initAct.id}` : `/day/${initDay.id}`) : '/expenses'} />
       <main>
         <Review items={e.review} onClear={(i) => set({ review: e.review.filter((_, j) => j !== i) })} />
+        <ReceiptNoCard
+          no={e.receiptNo}
+          date={e.date}
+          selfKey={e.receiptGroup ?? e.id}
+          disabled={locked}
+          onChange={(n) => set({ receiptNo: n })}
+          suggest={() => nextReceiptNo({ ...d, expenses: d.expenses.filter((x) => x.id !== e.id && (!e.receiptGroup || x.receiptGroup !== e.receiptGroup)) }, e.date)}
+        />
         <Card title="📷 レシート">
           <div className="stack">
             <div className="thumbs">
@@ -281,6 +298,81 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
           </button>
         )}
       </main>
+    </>
+  );
+}
+
+/** レシート番号の入力（ノートに貼る番号） */
+function ReceiptNoCard(props: { no?: number; date: string; selfKey: string; disabled: boolean; onChange: (n: number | undefined) => void; suggest: () => number }) {
+  const { data: d } = useStore();
+  const fy = fiscalYearOf(props.date, d.settings.fiscalStartMonth);
+  const dup =
+    props.no !== undefined &&
+    receiptEntries({ ...d, expenses: d.expenses.filter((x) => (x.receiptGroup ?? x.id) !== props.selfKey) }).some((r) => r.fy === fy && r.no === props.no);
+  return (
+    <Card title="🧾 レシート番号（ノートに貼る番号）">
+      <div className="stack">
+        {props.no !== undefined ? (
+          <div className="row" style={{ alignItems: 'center' }}>
+            <span style={{ fontSize: 28, fontWeight: 800 }}>No.</span>
+            <div style={{ width: 120 }}>
+              <NumInput value={props.no} disabled={props.disabled} onChange={(n) => props.onChange(Math.max(1, Math.round(n)))} onClear={() => undefined} />
+            </div>
+            <span className="muted">{fy}年度</span>
+          </div>
+        ) : (
+          <div className="muted">レシートなし（番号を付けません）</div>
+        )}
+        {dup && <div className="alert bad">⚠️ No.{props.no} はほかのレシートにも付いています。番号を変えてください。</div>}
+        {props.no !== undefined && !dup && <div className="alert info" style={{ display: 'block' }}>レシートに「<b>No.{props.no}</b>」と書いて、ノートに貼ってください。</div>}
+        {!props.disabled && (
+          <Check
+            checked={props.no === undefined}
+            onChange={(b) => props.onChange(b ? undefined : props.suggest())}
+            label="レシートなし（番号を付けない）"
+          />
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** レシート番号順の一覧（ノートとの照合用） */
+export function ReceiptList() {
+  const { data: d } = useStore();
+  const [fy, setFy] = useState(fiscalYearOf(today(), d.settings.fiscalStartMonth));
+  const list = receiptEntries(d).filter((r) => r.fy === fy);
+  const { dups, missing } = receiptProblems(d, fy);
+  return (
+    <>
+      <div className="row">
+        <button className="btn small" onClick={() => setFy(fy - 1)} aria-label="前の年度">‹</button>
+        <div style={{ flex: 1, textAlign: 'center', fontWeight: 700 }}>{fy}年度のレシート（{list.length}枚）</div>
+        <button className="btn small" onClick={() => setFy(fy + 1)} aria-label="次の年度">›</button>
+      </div>
+      {dups.length > 0 && <div className="alert bad">⚠️ 番号が重複しています: {dups.map((n) => `No.${n}`).join('、')}（どちらかの番号を直してください）</div>}
+      {missing.length > 0 && <div className="alert warn">番号が抜けています: {missing.map((n) => `No.${n}`).join('、')}（ノートと照らし合わせてください）</div>}
+      <Card>
+        {list.length === 0 ? (
+          <div className="empty">この年度のレシートはありません</div>
+        ) : (
+          <ul className="list">
+            {list.map((r, i) => (
+              <li key={`${r.no}-${i}`} onClick={() => (location.hash = r.link)} style={{ cursor: 'pointer' }}>
+                <span style={{ fontWeight: 800, width: 64, flex: 'none', color: dups.includes(r.no) ? 'var(--bad)' : undefined }}>No.{r.no}</span>
+                <div className="main">
+                  <div className="title">{r.label}</div>
+                  <div className="meta">
+                    {fmtDate(r.date)}・{r.person}
+                  </div>
+                </div>
+                <Amt v={r.amount} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <p className="muted">番号は年度ごとに1から付きます。引き継いだノートの続きから始めるときは、設定の「レシート番号」で年度の最初の番号を変更してください。</p>
     </>
   );
 }

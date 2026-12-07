@@ -1,5 +1,6 @@
 import type { AppData } from './types';
 import { CATEGORY_LABEL } from './ledger';
+import { receiptEntries, receiptNosForTx } from './receipts';
 import { collected, outstanding } from './fees';
 import { actLabel, allRiders, dayTitle, riderFare, ROLE_LABEL } from './day';
 import { CATEGORY } from './expense';
@@ -26,12 +27,12 @@ export function ledgerCsv(d: AppData, from: string, to: string): string {
     if (t.related.kind === 'expense') return '経費';
     return '月謝';
   };
-  const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '内容', '科目', '関連する活動', '記録者', '状態', '修正回数']];
+  const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '内容', '科目', 'レシート番号', '関連する活動', '記録者', '状態', '修正回数']];
   let bal = 0;
   const list = d.txs.filter((t) => t.date >= from && t.date <= to).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   for (const t of list) {
     if (!t.voided) bal += t.direction === 'in' ? t.amount : -t.amount;
-    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', t.description, CATEGORY_LABEL[t.category], rel(t), t.recorder, t.voided ? `取消（${t.voided.reason}）` : '有効', t.revisions.length]);
+    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', t.description, CATEGORY_LABEL[t.category], receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'), rel(t), t.recorder, t.voided ? `取消（${t.voided.reason}）` : '有効', t.revisions.length]);
   }
   rows.push([], ['期間内差引', '', '', '', '', bal]);
   return toCsv(rows);
@@ -58,10 +59,10 @@ export function transportCsv(d: AppData): string {
 }
 
 export function expensesCsv(d: AppData): string {
-  const rows: unknown[][] = [['購入日', '購入者', '品目', '分類', '金額', '支払い元', '関連する活動', '精算日', 'レシート枚数']];
+  const rows: unknown[][] = [['レシート番号', '購入日', '購入者', '品目', '分類', '金額', '支払い元', '関連する活動', '精算日', 'レシート枚数']];
   for (const e of [...d.expenses].sort((a, b) => a.date.localeCompare(b.date))) {
     const day = d.days.find((x) => x.id === e.dayId);
-    rows.push([e.date, e.purchaser, e.items, CATEGORY[e.category], e.amount, e.funding === 'advance' ? '事前渡し金' : '立て替え', day ? `${day.date} ${dayTitle(day)}` : '', txDate(d, e.settleTxId), e.receiptIds.length]);
+    rows.push([e.receiptNo ? `No.${e.receiptNo}` : '', e.date, e.purchaser, e.items, CATEGORY[e.category], e.amount, e.funding === 'advance' ? '事前渡し金' : '立て替え', day ? `${day.date} ${dayTitle(day)}` : '', txDate(d, e.settleTxId), e.receiptIds.length]);
   }
   return toCsv(rows);
 }
@@ -89,4 +90,11 @@ export async function download(filename: string, content: string | Blob, type = 
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/** レシート番号順の一覧（ノートとの照合用） */
+export function receiptsCsv(d: AppData): string {
+  const rows: unknown[][] = [['年度', 'レシート番号', '日付', '内容', '購入者・運転手', '金額']];
+  for (const r of receiptEntries(d)) rows.push([`${r.fy}年度`, `No.${r.no}`, r.date, r.label, r.person, r.amount]);
+  return toCsv(rows);
 }

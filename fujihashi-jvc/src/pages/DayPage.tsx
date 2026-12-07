@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
+import { nextReceiptNo } from '../lib/receipts';
 import { tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
@@ -477,9 +478,24 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                           value={p.parkingYen}
                           placeholder="0"
                           disabled={!!p.txId}
-                          onChange={(n) => setP((y) => void (y.parkingYen = n))}
-                          onClear={() => setP((y) => void delete y.parkingYen)}
+                          onChange={(n) =>
+                            mut((x, dd, all) => {
+                              const y = x.driverPay.payments.find((z) => z.id === p.id)!;
+                              y.parkingYen = n;
+                              // P代のレシートにも番号を付ける（ノートに貼る番号）
+                              if (n > 0 && !y.parkingReceiptNo) y.parkingReceiptNo = nextReceiptNo(all, dd.date);
+                            })
+                          }
+                          onClear={() => setP((y) => void (delete y.parkingYen, delete y.parkingReceiptNo))}
                         />
+                        {parking > 0 && (
+                          <span className="row" style={{ gap: 4, flexWrap: 'nowrap', marginTop: 4, color: 'var(--text)' }}>
+                            <b style={{ whiteSpace: 'nowrap' }}>レシート No.</b>
+                            <span style={{ width: 70 }}>
+                              <NumInput value={p.parkingReceiptNo} disabled={!!p.txId} onChange={(n) => setP((y) => void (y.parkingReceiptNo = Math.max(1, Math.round(n))))} onClear={() => setP((y) => void delete y.parkingReceiptNo)} />
+                            </span>
+                          </span>
+                        )}
                       </label>
                       <div style={{ flex: '1 1 0', minWidth: 0 }}>
                         {paidTx ? (

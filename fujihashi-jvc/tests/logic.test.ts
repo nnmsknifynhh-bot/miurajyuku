@@ -436,3 +436,39 @@ describe('運転手ごとの駐車代', () => {
     expect(parkingDue(p)).toBe(300);
   });
 });
+
+import { nextReceiptNo, receiptEntries, receiptProblems, receiptNosForTx } from '../src/lib/receipts';
+
+describe('レシート番号（ノートと帳簿をそろえる）', () => {
+  const ex = (no: number | undefined, date: string, group?: string, amount = 1000) =>
+    ({ id: uid('ex_'), date, purchaser: '田中母', items: '', category: 'drink' as const, amount, funding: 'self' as const, receiptIds: [], receiptGroup: group, receiptNo: no, review: [], createdAt: '' });
+  it('年度ごとに1から。分けた明細は1枚として数える。開始番号を設定できる', () => {
+    const d = emptyData();
+    expect(nextReceiptNo(d, '2026-12-05')).toBe(1);
+    d.expenses.push(ex(1, '2026-12-05'), ex(2, '2026-12-06', 'g1', 600), ex(2, '2026-12-06', 'g1', 400));
+    expect(nextReceiptNo(d, '2026-12-10')).toBe(3);
+    const list = receiptEntries(d);
+    expect(list.map((r) => `${r.no}:${r.amount}`)).toEqual(['1:1000', '2:1000']);
+    expect(nextReceiptNo(d, '2027-04-01')).toBe(1); // 新年度は1から
+    d.settings.receiptStart = { '2027': 58 };
+    expect(nextReceiptNo(d, '2027-04-01')).toBe(58);
+  });
+  it('重複・抜けを見つける', () => {
+    const d = emptyData();
+    d.expenses.push(ex(1, '2026-12-05'), ex(3, '2026-12-06'), ex(3, '2026-12-07'));
+    expect(receiptProblems(d, 2026)).toEqual({ dups: [3], missing: [2] });
+  });
+  it('P代にも番号、出納帳の支払いに番号が付く', () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.length))!;
+    const act = day.activities.find((a) => a.cars.length)!;
+    syncDriverPayments(act);
+    Object.assign(act.driverPay, { gasYen: 700, confirmed: true });
+    const p = act.driverPay.payments[0];
+    p.parkingYen = 500;
+    p.parkingReceiptNo = nextReceiptNo(d, day.date);
+    const tx = payDriver(d, day.id, act.id, p.id);
+    expect(receiptNosForTx(d, tx)).toEqual([p.parkingReceiptNo]);
+    expect(receiptEntries(d).some((r) => r.kind === 'parking' && r.amount === 500)).toBe(true);
+  });
+});

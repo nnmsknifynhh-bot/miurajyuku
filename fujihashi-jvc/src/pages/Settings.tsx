@@ -5,7 +5,7 @@ import { CurrentUrl } from '../components/UrlGuard';
 import { SyncCard } from '../components/SyncCard';
 import { migrate, startFresh } from '../lib/defaults';
 import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
-import { download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
+import { receiptsCsv, download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
 import { sampleData } from '../lib/sample';
 import { currentFiscal } from '../lib/ledger';
 import type { AppData, DueRule, Settings } from '../lib/types';
@@ -176,12 +176,25 @@ export function SettingsPage() {
           </div>
         </Card>
 
+        <Card title="🧾 レシート番号">
+          <div className="stack">
+            <Field label={`${fiscal.fy}年度の最初の番号（引き継いだノートの続きから始めるとき）`}>
+              <NumInput
+                value={s.receiptStart?.[String(fiscal.fy)] ?? 1}
+                onChange={(n) => n >= 1 && set((x) => void (x.receiptStart = { ...x.receiptStart, [String(fiscal.fy)]: Math.round(n) }))}
+              />
+            </Field>
+            <div className="muted">経費やP代を入力すると、この番号から順に「No.〇」が自動で付きます（年度ごと）。レシートに同じ番号を書いてノートに貼ると、帳簿と照らし合わせられます。一覧は「経費 → レシート番号順」で見られます。</div>
+          </div>
+        </Card>
+
         <Card title="CSV出力">
           <div className="fab-row">
             <button className="btn small" onClick={() => download(`出納帳_${today()}.csv`, ledgerCsv(d, '0000-01-01', '9999-12-31'))}>出納帳</button>
             <button className="btn small" onClick={() => download(`月謝_${today()}.csv`, feesCsv(d))}>月謝</button>
             <button className="btn small" onClick={() => download(`交通費_${today()}.csv`, transportCsv(d))}>交通費</button>
             <button className="btn small" onClick={() => download(`経費_${today()}.csv`, expensesCsv(d))}>経費</button>
+            <button className="btn small" onClick={() => download(`レシート番号_${today()}.csv`, receiptsCsv(d))}>レシート番号</button>
           </div>
         </Card>
 

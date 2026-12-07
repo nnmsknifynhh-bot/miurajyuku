@@ -32,6 +32,8 @@ export interface Settings {
   feeDueFixed?: boolean; // 月謝の期限ルールを前月末に直したか（移行用）
   autoLockMinutes: number;
   closedThrough?: string;
+  /** レシート番号: 年度の最初の番号（引き継ぎ時にノートの続きから始める）。キーは年度 */
+  receiptStart?: Record<string, number>;
 }
 
 export interface Child { id: ID; name: string; grade?: string }
@@ -92,6 +94,7 @@ export interface DriverPayment {
   parkingIncluded?: number; // 交通費と一緒に支払った駐車代
   txId?: ID; // 交通費（＋駐車代）の支払い
   parkingTxId?: ID; // あとから駐車代だけを支払った記録
+  parkingReceiptNo?: number; // P代レシートの番号
 }
 
 export interface GasCalc { roundTrip: boolean; totalKm: number; kmPerL: number; pricePerL: number; result: number; at: string }
@@ -146,6 +149,7 @@ export interface Expense {
   activityId?: ID; // 関連する活動（チーム）
   receiptIds: ID[]; // 暗号化保存した画像
   receiptGroup?: ID; // 1枚のレシートを分類ごとに分けて登録したときの共通ID
+  receiptNo?: number; // レシート番号（ノートに貼る番号と同じ。年度ごと）
   settleTxId?: ID; // 立て替え分の支払い
   review: string[];
   createdAt: string;
