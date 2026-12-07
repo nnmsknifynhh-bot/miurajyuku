@@ -484,3 +484,19 @@ describe('出納帳CSV', () => {
     expect(csv).not.toContain('テスト取消');
   });
 });
+
+describe('出納帳CSVの残高', () => {
+  it('前期繰越から取引ごとの残高、期末残高は帳簿の残高と一致', () => {
+    const d = emptyData();
+    addTx(d, { date: '2026-11-01', counterparty: '繰越', amount: 10000, direction: 'in', category: 'opening', description: '繰越' });
+    addTx(d, { date: '2026-12-01', counterparty: 'A', amount: 2000, direction: 'in', category: 'fee', description: '月謝' });
+    addTx(d, { date: '2026-12-05', counterparty: 'B', amount: 782, direction: 'out', category: 'driver', description: '交通費' });
+    const rows = ledgerCsv(d, '2026-12-01', '2026-12-31').replace('\ufeff', '').split('\r\n').map((r) => r.split(','));
+    expect(rows[0].slice(0, 6)).toEqual(['日付', '区分', '相手', '入金', '出金', '残高']);
+    expect(rows[1].slice(1, 6)).toEqual(['前期繰越', '', '', '', '10000']);
+    expect(rows[2][5]).toBe('12000');
+    expect(rows[3][5]).toBe('11218');
+    expect(rows.find((r) => r[1] === '期末残高')![5]).toBe(String(balance(d)));
+    expect(rows.find((r) => r[1] === '合計')!.slice(3, 5)).toEqual(['2000', '782']);
+  });
+});

@@ -27,15 +27,26 @@ export function ledgerCsv(d: AppData, from: string, to: string): string {
     if (t.related.kind === 'expense') return '経費';
     return '月謝';
   };
-  const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '内容', '科目', 'レシート番号', '関連する活動']];
-  let bal = 0;
+  const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '残高', '内容', '科目', 'レシート番号', '関連する活動']];
+  // 期間の前までの現金残高（前期繰越）から、取引ごとの残高を計算する
+  const active = d.txs.filter((t) => !t.voided);
+  const sign = (t: AppData['txs'][number]) => (t.direction === 'in' ? t.amount : -t.amount);
+  const opening = active.filter((t) => t.date < from).reduce((a2, t) => a2 + sign(t), 0);
+  let bal = opening;
+  let inSum = 0;
+  let outSum = 0;
+  rows.push(['', '前期繰越', '', '', '', opening, '', '', '', '']);
   // 取り消した取引は載せない（有効な取引だけ）
-  const list = d.txs.filter((t) => !t.voided && t.date >= from && t.date <= to).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  const list = active.filter((t) => t.date >= from && t.date <= to).sort((a2, b2) => a2.date.localeCompare(b2.date) || a2.createdAt.localeCompare(b2.createdAt));
   for (const t of list) {
-    bal += t.direction === 'in' ? t.amount : -t.amount;
-    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', t.description, CATEGORY_LABEL[t.category], receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'), rel(t)]);
+    bal += sign(t);
+    if (t.direction === 'in') inSum += t.amount;
+    else outSum += t.amount;
+    rows.push([t.date, t.direction === 'in' ? '入金' : '出金', t.counterparty, t.direction === 'in' ? t.amount : '', t.direction === 'out' ? t.amount : '', bal, t.description, CATEGORY_LABEL[t.category], receiptNosForTx(d, t).map((n) => `No.${n}`).join('・'), rel(t)]);
   }
-  rows.push([], ['期間内差引', '', '', '', '', bal]);
+  rows.push([]);
+  rows.push(['', '合計', '', inSum, outSum, '', '', '', '', '']);
+  rows.push(['', '期末残高', '', '', '', bal, '', '', '', '']);
   return toCsv(rows);
 }
 
