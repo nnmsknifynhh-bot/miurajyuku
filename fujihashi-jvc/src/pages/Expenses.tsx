@@ -1,11 +1,9 @@
 import { useState } from 'react';
-import { useStore, errorText } from '../store';
+import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { ReceiptImg } from '../components/Receipt';
 import { CATEGORY, settleSelfPaid } from '../lib/expense';
 import { actLabel, allDuties, dayTitle } from '../lib/day';
-import { shrinkImage } from '../lib/image';
-import { saveImage } from '../lib/vault';
 import { voidTx } from '../lib/ledger';
 import type { Expense, ExpenseCategory, Funding } from '../lib/types';
 import { diffDays, fiscalYearOf, fmtDate, nowIso, today, uid, yen } from '../lib/util';
@@ -62,7 +60,7 @@ export function Expenses() {
 }
 
 export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string }) {
-  const { data: d, update, toast, session } = useStore();
+  const { data: d, update, toast } = useStore();
   const existing = d.expenses.find((x) => x.id === props.id);
   const initDay = d.days.find((x) => x.id === props.dayId);
   const initAct = initDay?.activities.find((a) => a.id === props.actId) ?? (initDay?.activities.length === 1 ? initDay.activities[0] : undefined);
@@ -89,26 +87,11 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
   const [extra, setExtra] = useState<{ key: string; category: ExpenseCategory; items: string; amount: number }[]>([]);
   const setLine = (key: string, p: Partial<(typeof extra)[number]>) => setExtra((cur) => cur.map((l) => (l.key === key ? { ...l, ...p } : l)));
   const total = e.amount + extra.reduce((a, l) => a + (l.amount || 0), 0);
-  const [busy, setBusy] = useState(false);
   const [date, , dateBar] = useRecordDate();
   const set = (p: Partial<Expense>) => setE({ ...e, ...p });
   const locked = !!e.settleTxId;
   // 購入日に近い活動日を上に
   const days = [...d.days].sort((a, b) => Math.abs(diffDays(a.date, e.date)) - Math.abs(diffDays(b.date, e.date))).slice(0, 30);
-
-  const addPhoto = async (file: File) => {
-    setBusy(true);
-    try {
-      const img = await shrinkImage(file);
-      const id = uid('img_');
-      await saveImage(session, id, img.bytes, img.type);
-      setE((cur) => ({ ...cur, receiptIds: [...cur.receiptIds, id] }));
-    } catch (err) {
-      toast({ text: errorText(err), err: true });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const save = () => {
     if (!e.purchaser.trim()) return toast({ text: '購入者を入力してください', err: true });
@@ -142,28 +125,13 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
           onChange={(n) => set({ receiptNo: n })}
           suggest={() => nextReceiptNo({ ...d, expenses: d.expenses.filter((x) => x.id !== e.id && (!e.receiptGroup || x.receiptGroup !== e.receiptGroup)) }, e.date)}
         />
-        <Card title="📷 レシート">
-          <div className="stack">
-            <div className="thumbs">
-              {e.receiptIds.map((id) => (
-                <ReceiptImg key={id} id={id} onRemove={locked ? undefined : () => set({ receiptIds: e.receiptIds.filter((x) => x !== id) })} />
-              ))}
-            </div>
-            {!locked && (
-              <div className="fab-row">
-                <label className="btn primary">
-                  {busy ? '保存中…' : '📷 撮影して添付'}
-                  <input type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={(ev) => ev.target.files?.[0] && addPhoto(ev.target.files[0])} />
-                </label>
-                <label className="btn">
-                  写真を選んで添付
-                  <input type="file" accept="image/*" hidden disabled={busy} onChange={(ev) => ev.target.files?.[0] && addPhoto(ev.target.files[0])} />
-                </label>
-              </div>
-            )}
-            <div className="muted">写真は記録用です（金額などは下に入力してください）。この端末内に暗号化して保存され、ロック解除中だけ表示できます。</div>
+        {e.receiptIds.length > 0 && (
+          <div className="thumbs">
+            {e.receiptIds.map((id) => (
+              <ReceiptImg key={id} id={id} onRemove={locked ? undefined : () => set({ receiptIds: e.receiptIds.filter((x) => x !== id) })} />
+            ))}
           </div>
-        </Card>
+        )}
         <Card title="内容">
           <div className="stack">
             <div className="row">
