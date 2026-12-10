@@ -45,7 +45,9 @@ const TEST_POINTS = (attempt) => attempt <= 1 ? 5 : attempt === 2 ? 4 : 3;
 
 // 学年ごとの「1分に読む語数」（中3の本文52語を1分 → 52語。ほかは目安。管理画面で変えられる）
 const DEFAULT_WPM = { '小1': 30, '小2': 30, '小3': 30, '小4': 30, '小5': 30, '小6': 30, '中1': 40, '中2': 45, '中3': 52, '高1': 60, '高2': 70, '高3': 70, '大人': 70 };
-const MAX_MISSING = 3; // スピーキング：聞き取れなかった単語が3つ以上なら、点数が足りていても再テスト
+const MAX_MISSING = 3; // （前のルール：3つ以上で再テスト。いまは allowedMissing を使う）
+// スピーキング：聞き取れなかった単語は「本文の0.5割（5%）まで」OK。ただし最低2つはOK（短い本文で今より厳しくならないように）
+const allowedMissing = (words) => Math.max(2, Math.floor(words * 0.05));
 const PASS_SCORE = 90; // 合格ライン（管理画面で変えられる）
 // ライティングテストを受けられる時間（授業の日の、授業の前・後）
 const DEFAULT_W_WINDOWS = [{ start: '19:30', end: '20:00' }, { start: '22:00', end: '22:30' }];
@@ -102,7 +104,7 @@ const limitSec = (words, grade, c = getConfig()) => Math.max(10, Math.ceil((word
 function view(u, c = getConfig(), grade = u.grade) {
   const lines = JSON.parse(u.lines);
   const words = lines.reduce((n, l) => n + wordsOf(l.en).length, 0);
-  return { id: u.id, grade: u.grade, title: u.title, lines, words, limit: limitSec(words, grade || u.grade, c), active: !!u.active, textbook: u.textbook || null, userId: u.user_id || null, userName: u.user_name || null };
+  return { id: u.id, grade: u.grade, title: u.title, lines, words, maxMiss: allowedMissing(words), limit: limitSec(words, grade || u.grade, c), active: !!u.active, textbook: u.textbook || null, userId: u.user_id || null, userName: u.user_name || null };
 }
 
 // 大人英会話：だれ用の文か（userId が空なら、大人みんな）
@@ -213,7 +215,7 @@ function recordPractice(user, unitId, score, seconds, jaOnly = false, missing = 
   if (!Number.isFinite(sc) || sc < 0 || sc > 100 || !Number.isFinite(sec) || sec < 1 || sec > 3600) return { error: '結果が正しくありません' };
   const v = view(u, getConfig(), user.role === 'student' ? user.grade : u.grade);
   const miss = Math.max(0, Math.round(Number(missing)) || 0);
-  const passed = sc >= getConfig().passScore && sec <= v.limit && miss < MAX_MISSING;
+  const passed = sc >= getConfig().passScore && sec <= v.limit && miss <= v.maxMiss;
   db.prepare('INSERT INTO reading_practice (user_id, unit_id, score, seconds, limit_sec, passed, ja_only, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(user.id, unitId, sc, sec, v.limit, passed ? 1 : 0, jaOnly ? 1 : 0, now());
   return { ok: true, passed, limit: v.limit };
 }
@@ -235,7 +237,7 @@ function recordTest(user, unitId, r) {
   const before = db.prepare('SELECT COUNT(*) AS n, MAX(passed) AS p FROM reading_tests WHERE user_id = ? AND unit_id = ?').get(user.id, unitId);
   const attempt = before.n + 1;
   const miss = Math.max(0, Math.round(Number(r.missing)) || 0);
-  const passed = sc >= getConfig().passScore && sec <= v.limit && miss < MAX_MISSING;
+  const passed = sc >= getConfig().passScore && sec <= v.limit && miss <= v.maxMiss;
   let points = 0;
   if (passed && !before.p && user.role === 'student' && !user.trial_until) {
     points = TEST_POINTS(attempt);
@@ -244,7 +246,7 @@ function recordTest(user, unitId, r) {
   }
   db.prepare('INSERT INTO reading_tests (user_id, unit_id, attempt, score, accuracy, fluency, completeness, seconds, limit_sec, passed, points, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(user.id, unitId, attempt, sc, num(r.accuracy), num(r.fluency), num(r.completeness), sec, v.limit, passed ? 1 : 0, points, now());
-  return { ok: true, passed, points, attempt, limit: v.limit, alreadyCleared: !!before.p, score: sc, seconds: sec, missing: miss, title: u.title };
+  return { ok: true, passed, points, attempt, limit: v.limit, alreadyCleared: !!before.p, score: sc, seconds: sec, missing: miss, maxMiss: v.maxMiss, title: u.title };
 }
 function testSummary() {
   return db.prepare(`SELECT t.user_id, u.display_name AS name, u.grade, t.unit_id, r.title, COUNT(*) AS count, MAX(t.score) AS best, MAX(t.passed) AS passed, MAX(t.points) AS points,
@@ -260,4 +262,4 @@ function practiceSummary() {
     .map(r => ({ ...r, passed: !!r.passed, enPassed: !!r.enPassed }));
 }
 
-module.exports = { moveUnit, MAX_MISSING, TEST_POINTS, recordTest, testSummary, DEFAULT_WPM, PASS_SCORE, getConfig, setConfig, parseText, wordsOf, limitSec, addUnit, updateUnit, deleteUnit, listUnits, unitsFor, recordPractice, practiceSummary };
+module.exports = { moveUnit, MAX_MISSING, allowedMissing, TEST_POINTS, recordTest, testSummary, DEFAULT_WPM, PASS_SCORE, getConfig, setConfig, parseText, wordsOf, limitSec, addUnit, updateUnit, deleteUnit, listUnits, unitsFor, recordPractice, practiceSummary };

@@ -140,7 +140,9 @@ test('ライティング：音読テストに合格した単元だけ。練習�
   assert.ok((await http('GET', '/api/admin/reading', null, owner)).data.writing.some(w => w.name === 'tsa' && w.passed));
 });
 
-test('スピーキング：聞き取れなかった単語が3つ以上なら、点数が足りていても再テスト（練習もテストも）', async () => {
+test('スピーキング：聞き取れなかった単語は本文の0.5割まで（最低2つ）。こえたら点数が足りていても再テスト（練習もテストも）', async () => {
+  const R = require('../server/reading.js');
+  assert.deepEqual([20, 35, 39, 40, 59, 60, 79, 80, 100].map(R.allowedMissing), [2, 2, 2, 2, 2, 3, 3, 4, 5]);
   const owner = (await http('POST', '/api/login', { loginId: 'owner', password: 'ownerpass1' })).cookie;
   await http('POST', '/api/admin/users', { role: 'student', loginId: 'tsm', displayName: 'tsm', grade: '中3', password: 'password123' }, owner);
   const m = (await http('POST', '/api/login', { loginId: 'tsm', password: 'password123' })).cookie;
@@ -150,6 +152,14 @@ test('スピーキング：聞き取れなかった単語が3つ以上なら、�
   const r = (await http('POST', '/api/reading/test', { unitId: unit.id, score: 96, seconds: 40, missing: 4 }, m)).data;
   assert.equal(r.passed, false); assert.equal(r.points, 0);
   assert.equal((await http('POST', '/api/reading/test', { unitId: unit.id, score: 96, seconds: 40, missing: 0 }, m)).data.points, 4, '2回目でクリア → +4');
+  assert.equal(unit.maxMiss, R.allowedMissing(unit.words), '単元ごとに何個までOKかが届く');
+  // 長い本文（80語）：4つまでOK
+  const long = Array.from({ length: 8 }, (_, i) => `This is a long sentence number ${i} for testing.\nテスト。`).join('\n');
+  const id = (await http('POST', '/api/admin/reading/units', { grade: '中3', title: 'Long', text: long }, owner)).data.id;
+  const lu = (await http('GET', '/api/reading/units', null, m)).data.units.find(x => x.id === id);
+  assert.equal(lu.words, 72); assert.equal(lu.maxMiss, 3);
+  assert.equal((await http('POST', '/api/reading/practice', { unitId: id, score: 95, seconds: 20, jaOnly: true, missing: 3 }, m)).data.passed, true, '72語なら3つまでOK');
+  assert.equal((await http('POST', '/api/reading/practice', { unitId: id, score: 95, seconds: 20, jaOnly: true, missing: 4 }, m)).data.passed, false);
 });
 
 test('小学生は、自分の学年の単元と中1の単元をえらべる（時間は小学生の語数で計算）', async () => {

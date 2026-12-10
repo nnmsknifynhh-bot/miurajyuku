@@ -9,7 +9,8 @@
   const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let PASS = 90; // 合格ライン（サーバーの設定でかわる）
-  const MAX_MISS = 3; // スピーキング：聞き取れなかった単語が3つ以上なら再テスト
+  // スピーキング：聞き取れなかった単語は、本文の0.5割（最低2つ）までOK。数はサーバーが単元ごとに決めて送る（u.maxMiss）
+  const maxMissOf = (u) => (u && Number.isInteger(u.maxMiss) ? u.maxMiss : 2);
 
   // ── 単語をそろえる（大文字小文字・記号・短縮形） ──
   const CONTR = { "i'm": 'i am', "can't": 'can not', "cannot": 'can not', "won't": 'will not', "let's": 'let us', "it's": 'it is', "that's": 'that is', "what's": 'what is', "where's": 'where is', "there's": 'there is', "here's": 'here is', "he's": 'he is', "she's": 'she is', "who's": 'who is', "how's": 'how is' };
@@ -316,13 +317,13 @@
           ? (r.passed ? (r.points ? `🎉 クリア！（${r.attempt}回目） +${r.points}ポイント！` : r.alreadyCleared ? '🎉 クリア！（この単元はもうポイントをもらっているよ）' : '🎉 クリア！') : r.score < PASS ? '下の「言えていない単語」「発音をもう少し」をたしかめてから、もう一度！' : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`)
           : st.mode === 'practice' ? (r.passed ? '🎉 英文で合格！ 次は「訳だけ」で言えるか練習しよう' : r.score < PASS ? `赤い単語を、お手本を聞いてからもう一度！ ${PASS}点まであと少し` : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`)
           : (r.passed ? '🎉 訳だけで合格！ 本番のテストを受けられるよ' : r.score < PASS ? `赤い単語を、お手本を聞いてからもう一度！ ${PASS}点まであと少し` : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`);
-        const missFail = !r.passed && r.missing >= MAX_MISS && r.score >= PASS && r.seconds <= u.limit;
+        const missFail = !r.passed && r.missing > maxMissOf(u) && r.score >= PASS && r.seconds <= u.limit;
         res.append(el('p', null, missFail ? `🔁 再テスト：聞き取れなかった単語が${r.missing}つ（3つ以上は再テスト）。点数はOKなので、赤い単語（the・a なども）をはっきり言おう！` : msg));
         // 何がいけなかったか：言えていない単語・発音をもう少しの単語
         const words = wordsOf(u.lines.map(l => l.en).join(' '));
         const miss = [], weak = [];
         words.forEach((w, i) => { if (r.ok[i]) return; const a = r.acc ? r.acc[i] : null; if (a !== null && a !== undefined) weak.push(`${w}（${a}点）`); else miss.push(w); });
-        if (miss.length) res.append(el('small', 'rd-sub' + (miss.length >= MAX_MISS ? ' w-alert' : ''), `🔇 言えていない・聞き取れなかった単語（赤）：${miss.length}語${miss.length >= MAX_MISS ? '（3つ以上なので再テスト）' : '（3つ以上で再テスト）'} … ${miss.slice(0, 12).join('・')}${miss.length > 12 ? ' ほか' : ''}`));
+        if (miss.length) res.append(el('small', 'rd-sub' + (miss.length > maxMissOf(u) ? ' w-alert' : ''), `🔇 言えていない・聞き取れなかった単語（赤）：${miss.length}語${miss.length > maxMissOf(u) ? `（${maxMissOf(u)}つまでOKなので再テスト）` : `（${maxMissOf(u)}つまでOK）`} … ${miss.slice(0, 12).join('・')}${miss.length > 12 ? ' ほか' : ''}`));
         if (weak.length) res.append(el('small', 'rd-sub', `🗣 発音をもう少し（オレンジ）：${weak.slice(0, 10).join('・')}${weak.length > 10 ? ' ほか' : ''}`));
         if (r.seconds > u.limit) res.append(el('small', 'rd-sub', `⏱ 時間が ${r.seconds - u.limit}秒 オーバー`));
         if (miss.length || weak.length) res.append(el('small', 'rd-sub', '色のついた単語を押すと、お手本の発音が聞けるよ'));
@@ -420,7 +421,7 @@
       const g = grade(wordsOf(st.unit.lines.map(l => l.en).join(' ')), heard);
       const seconds = Math.max(1, Math.round((end - st.startAt) / 1000));
       const missing = g.ok.filter(x => !x).length; // 練習（無料の聞き取り）では赤＝聞き取れなかった単語
-      const passed = g.score >= PASS && seconds <= st.unit.limit && missing < MAX_MISS;
+      const passed = g.score >= PASS && seconds <= st.unit.limit && missing <= maxMissOf(st.unit);
       st.result = { ...g, seconds, passed, missing };
       st.interim = '';
       render();
@@ -582,7 +583,7 @@
       const seconds = Math.max(1, Math.round(st.lastEnd || pressedSec));
       const g = scoreTest();
       const missing = g.acc.filter(a => a === null).length; // 聞き取れなかった単語（the・a なども）
-      st.result = { ...g, seconds, missing, passed: g.score >= PASS && seconds <= st.unit.limit && missing < MAX_MISS, heard: (st.heardText || '').slice(0, 400) };
+      st.result = { ...g, seconds, missing, passed: g.score >= PASS && seconds <= st.unit.limit && missing <= maxMissOf(st.unit), heard: (st.heardText || '').slice(0, 400) };
       st.interim = '';
       render();
       try {
