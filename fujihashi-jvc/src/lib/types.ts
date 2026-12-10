@@ -100,7 +100,7 @@ export interface DriverPayment {
   parkingReceiptNo?: number; // P代レシートの番号
 }
 
-export interface GasCalc { roundTrip: boolean; totalKm: number; kmPerL: number; pricePerL: number; result: number; at: string }
+export interface GasCalc { roundTrip: boolean; totalKm: number; kmPerL: number; pricePerL: number; exact?: number; result: number; at: string } // exact = 切り上げ前
 
 export interface DriverPay {
   refCarId?: ID; // 基準車両

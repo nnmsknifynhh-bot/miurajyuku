@@ -285,8 +285,12 @@ describe('パスコードの入力ゆれ', () => {
 
 describe('ガソリン代の目安計算', () => {
   it('距離÷燃費×単価（往復）', () => {
-    expect(calcGas(42, true, 12, 169.2)).toMatchObject({ totalKm: 84, result: 1184 });
-    expect(calcGas(42, false, 12, 169.2).result).toBe(592);
+    expect(calcGas(42, true, 12, 169.2)).toMatchObject({ totalKm: 84, exact: 1184, result: 1190 });
+    expect(calcGas(42, false, 12, 169.2).result).toBe(600);
+    // 10円単位に切り上げ: 768円 → 770円、ちょうどの金額はそのまま
+    expect(calcGas(22.6, true, 10, 170)).toMatchObject({ exact: 768, result: 770 });
+    expect(calcGas(23, true, 10, 170)).toMatchObject({ exact: 782, result: 790 });
+    expect(calcGas(22, true, 11, 170)).toMatchObject({ exact: 680, result: 680 });
     expect(() => calcGas(0, true, 12, 169.2)).toThrow();
   });
 });

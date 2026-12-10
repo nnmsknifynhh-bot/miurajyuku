@@ -113,13 +113,14 @@ export function collectFare(d: AppData, dayId: string, actId: string, riderId: s
 
 // ---------- ガソリン代の目安計算 ----------
 
-/** 距離（片道）÷ 燃費 × 単価。往復なら距離を2倍。1円未満は四捨五入 */
+/** 距離（片道）÷ 燃費 × 単価。往復なら距離を2倍。10円単位に切り上げ（例: 768円 → 770円） */
 export function calcGas(distanceKm: number, roundTrip: boolean, kmPerL: number, pricePerL: number) {
   if (!(distanceKm > 0)) throw new AppError('距離を入力してください');
   if (!(kmPerL > 0)) throw new AppError('燃費は0より大きくしてください');
   if (!(pricePerL > 0)) throw new AppError('ガソリン単価を入力してください');
   const totalKm = Math.round(distanceKm * (roundTrip ? 2 : 1) * 10) / 10;
-  return { roundTrip, totalKm, kmPerL, pricePerL, result: Math.round((totalKm / kmPerL) * pricePerL) };
+  const exact = Math.round((totalKm / kmPerL) * pricePerL); // 1円単位（四捨五入）
+  return { roundTrip, totalKm, kmPerL, pricePerL, exact, result: Math.ceil(exact / 10) * 10 };
 }
 
 // ---------- 運転手への支払い ----------

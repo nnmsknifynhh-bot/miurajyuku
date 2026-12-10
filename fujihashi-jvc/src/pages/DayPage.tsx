@@ -437,7 +437,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
             {a.driverPay.confirmed && <div className="muted">金額を直すときは「確定解除」を押してから入力してください。</div>}
             {a.driverPay.gasCalc && (
               <div className="muted">
-                計算: {a.driverPay.gasCalc.totalKm}km（{a.driverPay.gasCalc.roundTrip ? '往復' : '片道'}）÷ {a.driverPay.gasCalc.kmPerL}km/L × {a.driverPay.gasCalc.pricePerL}円/L = {yen(a.driverPay.gasCalc.result)}
+                計算: {a.driverPay.gasCalc.totalKm}km（{a.driverPay.gasCalc.roundTrip ? '往復' : '片道'}）÷ {a.driverPay.gasCalc.kmPerL}km/L × {a.driverPay.gasCalc.pricePerL}円/L = {a.driverPay.gasCalc.exact !== undefined && a.driverPay.gasCalc.exact !== a.driverPay.gasCalc.result ? `${yen(a.driverPay.gasCalc.exact)} → 10円単位に切り上げ ` : ''}{yen(a.driverPay.gasCalc.result)}
               </div>
             )}
             {a.driverPay.confirmed ? (
@@ -567,7 +567,7 @@ function GasCalculator(props: { act: Activity; disabled: boolean; onApply: (c: G
       </div>
       {res && (
         <div className="alert info">
-          {res.totalKm}km ÷ {kmPerL}km/L × {price}円/L ＝ <b>{yen(res.result)}</b>
+          {res.totalKm}km ÷ {kmPerL}km/L × {price}円/L ＝ {res.exact !== res.result && <>{yen(res.exact)} → 10円単位に切り上げ </>}<b>{yen(res.result)}</b>
         </div>
       )}
       <button
