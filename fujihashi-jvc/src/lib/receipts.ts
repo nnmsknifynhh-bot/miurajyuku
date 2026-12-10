@@ -45,7 +45,7 @@ export function receiptEntries(d: AppData): ReceiptEntry[] {
 /** その日付の年度で、次に付ける番号 */
 export function nextReceiptNo(d: AppData, date: string): number {
   const fy = fiscalYearOf(date, d.settings.fiscalStartMonth);
-  const start = d.settings.receiptStart?.[String(fy)] ?? 1;
+  const start = d.settings.receiptStart?.[receiptStartKey(d, fy)] ?? 1;
   const used = receiptEntries(d).filter((r) => r.fy === fy).map((r) => r.no);
   return Math.max(start - 1, ...used) + 1;
 }
@@ -56,12 +56,15 @@ export function receiptProblems(d: AppData, fy: number): { dups: number[]; missi
   const count = new Map<number, number>();
   for (const n of nos) count.set(n, (count.get(n) ?? 0) + 1);
   const dups = [...count].filter(([, c]) => c > 1).map(([n]) => n);
-  const start = d.settings.receiptStart?.[String(fy)] ?? 1;
+  const start = d.settings.receiptStart?.[receiptStartKey(d, fy)] ?? 1;
   const max = Math.max(0, ...nos);
   const missing: number[] = [];
   for (let n = start; n <= max && missing.length < 50; n++) if (!count.has(n)) missing.push(n);
   return { dups, missing };
 }
+
+/** 年度の最初の番号の保存キー（ノートが男女別なので女子は別キー。男子は以前のまま年度だけ） */
+export const receiptStartKey = (d: AppData, fy: number) => (d.side === 'girls' ? `girls:${fy}` : String(fy));
 
 export const receiptLabel = (no?: number) => (no ? `No.${no}` : '');
 

@@ -3,6 +3,10 @@ export type ID = string;
 /** 「要確認」= 未確定の値。null は未設定（要確認）を表す */
 export const NEEDS_REVIEW = '要確認';
 
+/** 男子・女子（同じアプリ・同じ共有で、データと現金を分けて管理） */
+export type Side = 'boys' | 'girls';
+export const SIDE_LABEL: Record<Side, string> = { boys: '男子', girls: '女子' };
+
 export type DueRule = 'targetMonthEnd' | 'distributionMonthEnd';
 
 export interface Settings {
@@ -34,6 +38,8 @@ export interface Settings {
   closedThrough?: string;
   /** 月謝を出納帳（現金残高）から外し済みか */
   feesOffLedger?: boolean;
+  /** 月謝の集金を現金残高に入れる（男子は入れない・女子は入れる） */
+  feesToCash?: Partial<Record<Side, boolean>>;
   /** レシート番号: 年度の最初の番号（引き継ぎ時にノートの続きから始める）。キーは年度 */
   receiptStart?: Record<string, number>;
 }
@@ -43,6 +49,7 @@ export interface Child { id: ID; name: string; grade?: string }
 /** 月謝は家庭単位 */
 export interface Household {
   id: ID;
+  side?: Side; // 未設定は男子
   name: string; // 例: 三浦家
   guardian: string; // 例: 三浦母
   children: Child[];
@@ -56,6 +63,7 @@ export interface FeeCollection { id: ID; date: string; amount: number; txId?: ID
 
 export interface FeeBill {
   id: ID;
+  side?: Side; // 未設定は男子
   householdId: ID;
   month: string; // 対象月 YYYY-MM
   amount: number;
@@ -130,6 +138,7 @@ export interface Activity {
 
 export interface DayPage {
   id: ID;
+  side?: Side; // 未設定は男子
   date: string;
   activities: Activity[];
   notes?: string;
@@ -142,6 +151,7 @@ export type Funding = 'advance' | 'self' | 'direct'; // 事前渡し金から / 
 
 export interface Expense {
   id: ID;
+  side?: Side; // 未設定は男子
   date: string; // 購入日
   purchaser: string;
   items: string;
@@ -159,9 +169,12 @@ export interface Expense {
 }
 
 /** 事前渡し金の差額精算（活動日 × 人） */
-export interface PrepSettlement { id: ID; dayId: ID; person: string; txId?: ID; diff: number; at: string }
+export interface PrepSettlement { id: ID; side?: Side; dayId: ID; person: string; txId?: ID; diff: number; at: string }
 
-export type TxCategory = 'fee' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'opening' | 'other';
+/** 女子の会計係が男子から月謝を預かった記録 */
+export interface FeeTransfer { id: ID; month: string; amount: number; date: string; txId?: ID }
+
+export type TxCategory = 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'opening' | 'other';
 
 export interface TxRelated { kind: 'fee' | 'day' | 'expense'; id: ID; subId?: ID; activityId?: ID }
 
@@ -174,6 +187,7 @@ export interface TxRevision {
 
 export interface Tx {
   id: ID;
+  side?: Side; // 未設定は男子
   date: string;
   counterparty: string;
   amount: number;
@@ -206,4 +220,7 @@ export interface AppData {
   expenses: Expense[];
   prepSettlements: PrepSettlement[];
   txs: Tx[];
+  feeTransfers?: FeeTransfer[];
+  /** 画面に表示中の男子・女子（その時だけの値で、保存・共有はしない） */
+  side?: Side;
 }

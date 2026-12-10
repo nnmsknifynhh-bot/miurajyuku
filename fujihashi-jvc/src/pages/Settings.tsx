@@ -2,17 +2,21 @@ import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field, NumInput, Seg, TopBar } from '../components/ui';
 import { CurrentUrl } from '../components/UrlGuard';
+import { receiptStartKey } from '../lib/receipts';
 import { SyncCard } from '../components/SyncCard';
 import { migrate, startFresh } from '../lib/defaults';
 import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
-import { receiptsCsv, download, expensesCsv, feesCsv, ledgerCsv, transportCsv } from '../lib/csv';
+import { receiptsCsv, download, expensesCsv, feesCsv, ledgerCsv, ledgerCsvCombined, transportCsv } from '../lib/csv';
+import { feesToCash } from '../lib/fees';
+import { Check } from '../components/ui';
 import { sampleData } from '../lib/sample';
 import { currentFiscal } from '../lib/ledger';
 import type { AppData, DueRule, Settings } from '../lib/types';
+import { SIDE_LABEL } from '../lib/types';
 import { fiscalRange, today } from '../lib/util';
 
 export function SettingsPage() {
-  const { data: d, update, lock, session, setSession, replaceAll, toast } = useStore();
+  const { data: d, full, update, lock, session, setSession, replaceAll, toast } = useStore();
   const s = d.settings;
   const set = (fn: (x: Settings) => void) => update((x) => fn(x.settings));
   const [pw, setPw] = useState({ cur: '', n1: '', n2: '' });
@@ -23,7 +27,7 @@ export function SettingsPage() {
   const exportBackup = async () => {
     setBusy(true);
     try {
-      const sealed = await seal(session, { data: d, images: await exportImages(session) });
+      const sealed = await seal(session, { data: full, images: await exportImages(session) }); // 男女すべて
       download(`fujihashi-jvc-backup-${today()}.json`, JSON.stringify({ format: 'jvc-kaikei-backup', bv: 2, ...sealed }), 'application/json');
       toast('暗号化バックアップ（レシート画像を含む）を保存しました');
     } finally {
@@ -162,6 +166,11 @@ export function SettingsPage() {
               </div>
             </Field>
             <div>
+              <Check
+                checked={feesToCash(d)}
+                onChange={(b) => set((x) => void (x.feesToCash = { ...x.feesToCash, [d.side ?? 'boys']: b }))}
+                label={`${SIDE_LABEL[d.side ?? 'boys']}の月謝を現金残高に入れる（入れない場合は集金チェックだけ）`}
+              />
               <div className="muted" style={{ marginBottom: 4 }}>月謝の回収期限（要確認）</div>
               <Seg<DueRule>
                 value={s.feeDueRule}
@@ -176,12 +185,12 @@ export function SettingsPage() {
           </div>
         </Card>
 
-        <Card title="🧾 レシート番号">
+        <Card title={`🧾 レシート番号（${SIDE_LABEL[d.side ?? 'boys']}）`}>
           <div className="stack">
             <Field label={`${fiscal.fy}年度の最初の番号（引き継いだノートの続きから始めるとき）`}>
               <NumInput
-                value={s.receiptStart?.[String(fiscal.fy)] ?? 1}
-                onChange={(n) => n >= 1 && set((x) => void (x.receiptStart = { ...x.receiptStart, [String(fiscal.fy)]: Math.round(n) }))}
+                value={s.receiptStart?.[receiptStartKey(d, fiscal.fy)] ?? 1}
+                onChange={(n) => n >= 1 && set((x) => void (x.receiptStart = { ...x.receiptStart, [receiptStartKey(d, fiscal.fy)]: Math.round(n) }))}
               />
             </Field>
             <div className="muted">経費やP代を入力すると、この番号から順に「No.〇」が自動で付きます（年度ごと）。レシートに同じ番号を書いてノートに貼ると、帳簿と照らし合わせられます。一覧は「経費 → レシート番号順」で見られます。</div>
@@ -190,7 +199,8 @@ export function SettingsPage() {
 
         <Card title="CSV出力">
           <div className="fab-row">
-            <button className="btn small" onClick={() => download(`出納帳_${today()}.csv`, ledgerCsv(d, '0000-01-01', '9999-12-31'))}>出納帳</button>
+            <button className="btn small" onClick={() => download(`出納帳_${SIDE_LABEL[d.side ?? 'boys']}_${today()}.csv`, ledgerCsv(d, '0000-01-01', '9999-12-31'))}>出納帳（{SIDE_LABEL[d.side ?? 'boys']}）</button>
+            <button className="btn small" onClick={() => download(`出納帳_男女合算_${today()}.csv`, ledgerCsvCombined(full, '0000-01-01', '9999-12-31'))}>出納帳（男女合算）</button>
             <button className="btn small" onClick={() => download(`月謝_${today()}.csv`, feesCsv(d))}>月謝</button>
             <button className="btn small" onClick={() => download(`交通費_${today()}.csv`, transportCsv(d))}>交通費</button>
             <button className="btn small" onClick={() => download(`経費_${today()}.csv`, expensesCsv(d))}>経費</button>
@@ -251,7 +261,7 @@ export function SettingsPage() {
                 if (prompt('実行する場合は「本番開始」と入力してください') !== '本番開始') return;
                 await archiveVault('サンプルを消す前');
                 for (const k of await kvKeys(IMG_PREFIX)) await kvDel(k);
-                replaceAll(startFresh(d));
+                replaceAll(startFresh(full));
                 toast('サンプルを消しました。月謝 → 名簿 から部員を登録してください');
                 location.hash = '#/households';
               }}

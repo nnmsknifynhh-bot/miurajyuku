@@ -16,7 +16,7 @@ export function coachNames(s: Pick<Settings, 'coaches' | 'referencePerson'>): st
 /** 指導者は「咲乃さん」のように さん を付けて表示する */
 function coachLabel(name: string): string {
   const base = name.replace(/(が)?同乗$/, '').replace(/(さん|コーチ|先生|監督)$/, '');
-  return `${base}さん`;
+  return base ? `${base}さん` : name; // 「コーチ」だけのときはそのまま
 }
 
 /** 「咲乃、春日さん」のように複数書かれていても1人ずつに分ける */
@@ -251,7 +251,8 @@ export function carsFromParsed(r: CarSplitResult, people: RosterPerson[], refere
   const refs = splitNames(referencePerson);
   const ref = refs[0] ?? '';
   const coachList = [...new Set([...coaches, ...refs].filter(Boolean))];
-  const isCoach = (name: string) => coachList.some((c) => compact(name).includes(compact(c)));
+  // 設定の指導者の名前、または「コーチ」「監督」「先生」とだけ書かれた人は指導者
+  const isCoach = (name: string) => /^(コーチ|監督|先生)$/.test(compact(name)) || coachList.some((c) => compact(name).includes(compact(c)));
   const cars: Car[] = r.cars.map((c) => {
     const riders: Rider[] = [];
     const carId = uid('car_');

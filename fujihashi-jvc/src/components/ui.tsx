@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { today, yen } from '../lib/util';
+import { useStore } from '../store';
+import { SIDE_LABEL, type Side } from '../lib/types';
 
 export function useHash(): string {
   const get = () => window.location.hash.replace(/^#/, '') || '/';
@@ -21,15 +23,40 @@ export const go = (path: string) => {
 
 export function TopBar(props: { title: string; back?: string; right?: ReactNode }) {
   return (
-    <header className="topbar">
+    <header className={`topbar side-${useStore().side}`}>
       {props.back !== undefined && (
         <a className="icon-btn" href={`#${props.back}`} aria-label="戻る" style={{ textDecoration: 'none' }}>
           ‹
         </a>
       )}
       <h1>{props.title}</h1>
+      <SideSwitch />
       {props.right}
     </header>
+  );
+}
+
+/** 男子・女子の切り替え（どちらのデータを見て入力するか） */
+export function SideSwitch() {
+  const { side, setSide, toast } = useStore();
+  return (
+    <div className="side-switch" role="tablist" aria-label="男子・女子の切り替え">
+      {(['boys', 'girls'] as Side[]).map((s) => (
+        <button
+          key={s}
+          role="tab"
+          aria-selected={side === s}
+          className={`${s} ${side === s ? 'on' : ''}`}
+          onClick={() => {
+            if (side === s) return;
+            setSide(s);
+            toast(`${SIDE_LABEL[s]}のデータに切り替えました`);
+          }}
+        >
+          {SIDE_LABEL[s]}
+        </button>
+      ))}
+    </div>
   );
 }
 

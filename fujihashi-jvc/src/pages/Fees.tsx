@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Check, Field, Modal, NumInput, TopBar, useRecordDate } from '../components/ui';
-import { collectFee, collected, createBills, feeDueDate, outstanding, removeCollection } from '../lib/fees';
+import { boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
+import { voidTx } from '../lib/ledger';
 import { parseRoster } from '../lib/roster';
 import type { Household } from '../lib/types';
 import { addMonths, fmtDate, monthOf, today, uid, yen } from '../lib/util';
@@ -55,6 +56,7 @@ export function Fees() {
             <div className="muted">回収期限 {fmtDate(feeDueDate(d, month))}</div>
           </div>
         </div>
+        <FeeTransferCard date={date} />
         <Card title="月謝袋の作成">
           <div className="stack">
             <div className="row">
@@ -163,7 +165,12 @@ export function Fees() {
             </ul>
           )}
         </Card>
-        <p className="muted">月謝は集金したかどうかのチェックだけで、現金残高（出納帳）には入りません（集まったら女子の会計係にまとめて渡します）。一部だけ受け取った場合は金額を変えて「受取」を押すと、未回収額が残ります。</p>
+        <p className="muted">
+          {feesToCash(d)
+            ? '月謝は受け取ると現金残高（出納帳）に入金として記録されます。'
+            : '月謝は集金したかどうかのチェックだけで、現金残高（出納帳）には入りません（集まったら女子の会計係にまとめて渡します）。'}
+          一部だけ受け取った場合は金額を変えて「受取」を押すと、未回収額が残ります。
+        </p>
       </main>
     </>
   );
@@ -328,5 +335,63 @@ function HouseholdModal(props: { h: Household; onClose: () => void; onSave: (h: 
         保存
       </button>
     </Modal>
+  );
+}
+
+/** 男子の月謝の受け渡し（女子: 預かった記録、男子: 渡した状況の確認） */
+function FeeTransferCard(props: { date: string }) {
+  const { data: d, full, update } = useStore();
+  const months = boysFeeMonths(full).filter((m) => m.collected > 0 || m.transferred > 0);
+  const [amt, setAmt] = useState<Record<string, number>>({});
+  const girls = d.side === 'girls';
+  const transfers = (full.feeTransfers ?? []).filter((t) => !full.txs.some((x) => x.id === t.txId && x.voided));
+  if (!months.length) return null;
+  return (
+    <Card title={girls ? '📥 男子から預かった月謝' : '📤 女子の会計係に渡した月謝'}>
+      <ul className="list">
+        {months.map((m) => {
+          const done = transfers.filter((t) => t.month === m.month);
+          const value = amt[m.month] ?? Math.max(0, m.rest);
+          return (
+            <li key={m.month} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <div className="main">
+                  <div className="title">{Number(m.month.slice(5))}月分（男子）</div>
+                  <div className="meta">
+                    集金済み {yen(m.collected)}・預かり済み {yen(m.transferred)}
+                  </div>
+                </div>
+                {m.rest > 0 ? <span className="chip warn">未受け渡し {yen(m.rest)}</span> : <span className="chip ok">受け渡し済</span>}
+              </div>
+              {done.map((t) => (
+                <div key={t.id} className="row" style={{ gap: 6 }}>
+                  <span className="chip ok">✓ {fmtDate(t.date)} {yen(t.amount)} 預かり</span>
+                  {girls && t.txId && (
+                    <button
+                      className="btn small"
+                      style={{ minHeight: 28, padding: '2px 8px' }}
+                      onClick={() => confirm(`${fmtDate(t.date)} の預かり ${yen(t.amount)} を取り消しますか？`) && update((x) => voidTx(x, t.txId!, '月謝預かりの取り消し'), '取り消しました')}
+                    >
+                      取消
+                    </button>
+                  )}
+                </div>
+              ))}
+              {girls && m.rest > 0 && (
+                <div className="row" style={{ flexWrap: 'nowrap' }}>
+                  <div style={{ width: 120 }}>
+                    <NumInput value={value} onChange={(n) => setAmt({ ...amt, [m.month]: n })} />
+                  </div>
+                  <button className="btn ok" style={{ flex: 1 }} onClick={() => update((x) => void receiveBoysFees(x, m.month, value, props.date), `${Number(m.month.slice(5))}月分 男子の月謝 ${yen(value)} を預かりました`)}>
+                    📥 {yen(value)} を預かった
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="muted">{girls ? '預かった月謝は女子の現金残高に入金として記録されます（出納帳の科目「月謝預かり（男子から）」）。' : '女子の会計係が「預かった」を記録すると、ここに表示されます。'}</div>
+    </Card>
   );
 }

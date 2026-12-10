@@ -1,17 +1,24 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppData } from './lib/types';
 import { saveVault, type Session } from './lib/vault';
 import { AppError } from './lib/ledger';
 import { decodeCode, decryptPayload, encodeCode, encryptPayload, fetchRemote, mergeData, newConfig, sharedJson, SyncConflict, writeRemote } from './lib/sync';
 import { migrate } from './lib/defaults';
 import { nowIso } from './lib/util';
+import { loadSide, mergeSide, saveSide, sideView } from './lib/side';
+import type { Side } from './lib/types';
 
 export interface SyncStatus { state: 'off' | 'idle' | 'syncing' | 'error'; msg?: string; at?: string }
 
 export interface ToastMsg { text: string; err?: boolean; undo?: () => void }
 
 interface Ctx {
+  /** 表示中の側（男子・女子）だけのデータ */
   data: AppData;
+  /** 男女すべてのデータ（バックアップ・合算CSV・やり直し用） */
+  full: AppData;
+  side: Side;
+  setSide: (s: Side) => void;
   /** データを変更して暗号化保存。失敗時はエラー表示して false */
   update: (fn: (d: AppData) => void, okMsg?: string | ((d: AppData) => ToastMsg)) => boolean;
   toast: (t: ToastMsg | string) => void;
@@ -42,10 +49,18 @@ export function errorText(e: unknown): string {
 }
 
 export function StoreProvider(props: { initial: AppData; session: Session; onLock: () => void; children: ReactNode }) {
-  const [data, setData] = useState<AppData>(props.initial);
+  const [full, setData] = useState<AppData>(props.initial);
+  const [side, setSideState] = useState<Side>(loadSide);
+  const sideRef = useRef(side);
+  const data = useMemo(() => sideView(full, side), [full, side]);
+  const setSide = useCallback((s: Side) => {
+    sideRef.current = s;
+    saveSide(s);
+    setSideState(s);
+  }, []);
   const [session, setSessionState] = useState<Session>(props.session);
   const [toastMsg, setToast] = useState<ToastMsg | null>(null);
-  const ref = useRef(data);
+  const ref = useRef(full);
   const sessRef = useRef(session);
   const saving = useRef<Promise<void>>(Promise.resolve());
   const timer = useRef<number | undefined>(undefined);
@@ -68,18 +83,21 @@ export function StoreProvider(props: { initial: AppData; session: Session; onLoc
 
   const update = useCallback<Ctx['update']>(
     (fn, okMsg) => {
-      const next = structuredClone(ref.current);
+      // 表示中の側（男子・女子）のデータだけを渡し、変更後に全データへ戻す
+      const all = structuredClone(ref.current);
+      const view = sideView(all, sideRef.current);
       try {
-        fn(next);
+        fn(view);
       } catch (e) {
         toast({ text: errorText(e), err: true });
         return false;
       }
+      const next = mergeSide(all, view, sideRef.current);
       ref.current = next;
       setData(next);
       persist(next);
       scheduleSync.current();
-      if (okMsg) toast(typeof okMsg === 'function' ? okMsg(next) : okMsg);
+      if (okMsg) toast(typeof okMsg === 'function' ? okMsg(view) : okMsg);
       return true;
     },
     [persist, toast],
@@ -232,7 +250,7 @@ export function StoreProvider(props: { initial: AppData; session: Session; onLoc
   const sync = { status, now: syncNow, start: syncStart, join: syncJoin, stop: syncStop };
 
   return (
-    <StoreCtx.Provider value={{ data, update, toast, lock, session, setSession, replaceAll, sync }}>
+    <StoreCtx.Provider value={{ data, full, side, setSide, update, toast, lock, session, setSession, replaceAll, sync }}>
       {props.children}
       {toastMsg && (
         <div className={`toast ${toastMsg.err ? 'err' : ''}`} role="status">

@@ -1,4 +1,6 @@
 import type { AppData } from './types';
+import { SIDE_LABEL } from './types';
+import { sideView } from './side';
 import { CATEGORY_LABEL } from './ledger';
 import { receiptEntries, receiptNosForTx } from './receipts';
 import { collected, outstanding } from './fees';
@@ -156,4 +158,44 @@ export function ledgerEntries(d: AppData, rel: (t: AppData['txs'][number]) => st
     });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.order.localeCompare(b.order));
+}
+
+/**
+ * 男女合算の出納帳 CSV。「チーム」列を付けて男子・女子の順に並べ、
+ * それぞれの前期繰越・合計・期末残高と、男女合計の残高を出す（現金は男女別に管理）。
+ */
+export function ledgerCsvCombined(full: AppData, from: string, to: string): string {
+  const rows: unknown[][] = [['チーム', '日付', '区分', '相手', '入金', '出金', '残高', '内容', '科目', 'レシート番号', '関連する活動']];
+  const summary: { side: string; opening: number; inSum: number; outSum: number; end: number }[] = [];
+  for (const side of ['boys', 'girls'] as const) {
+    const v = sideView(full, side);
+    const label = SIDE_LABEL[side];
+    const rel = (t: AppData['txs'][number]) => {
+      if (t.related?.kind !== 'day') return '';
+      const day = v.days.find((x) => x.id === t.related!.id);
+      return day ? `${day.date} ${dayTitle(day)}` : '';
+    };
+    const entries = ledgerEntries(v, rel);
+    const isOpening = (e: LedgerEntry) => e.date < from || (e.opening && e.date <= to);
+    const opening = entries.filter(isOpening).reduce((a, e) => a + e.signed, 0);
+    let bal = opening;
+    let inSum = 0;
+    let outSum = 0;
+    rows.push([label, '', '前期繰越', '', '', '', opening, '', '', '', '']);
+    for (const e of entries.filter((x) => !isOpening(x) && x.date >= from && x.date <= to)) {
+      bal += e.signed;
+      if (e.signed > 0) inSum += e.signed;
+      else outSum -= e.signed;
+      rows.push([label, e.date, e.signed > 0 ? '入金' : '出金', e.who, e.signed > 0 ? e.signed : '', e.signed < 0 ? -e.signed : '', bal, e.text, e.cat, e.receipt, e.rel]);
+    }
+    rows.push([label, '', '合計', '', inSum, outSum, '', '', '', '', '']);
+    rows.push([label, '', '期末残高', '', '', '', bal, '', '', '', '']);
+    rows.push([]);
+    summary.push({ side: label, opening, inSum, outSum, end: bal });
+  }
+  const sum = (k: 'opening' | 'inSum' | 'outSum' | 'end') => summary.reduce((a, x) => a + x[k], 0);
+  rows.push(['男女合計', '', '前期繰越', '', '', '', sum('opening'), '', '', '', '']);
+  rows.push(['男女合計', '', '合計', '', sum('inSum'), sum('outSum'), '', '', '', '', '']);
+  rows.push(['男女合計', '', '期末残高', '', '', '', sum('end'), summary.map((x) => `${x.side} ${x.end.toLocaleString()}円`).join(' ／ '), '', '', '']);
+  return toCsv(rows);
 }

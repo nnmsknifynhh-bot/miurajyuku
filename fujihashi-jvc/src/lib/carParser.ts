@@ -30,7 +30,9 @@ export function classify(raw: string): ParsedRider {
 }
 
 function isCarHeader(line: string): RegExpMatchArray | null {
-  if (/車割|配車|乗車|駐車|洗車|車で|車出し(?!:)/.test(line)) return null;
+  const flat = line.replace(/[\s\u3000]+/g, '');
+  if (/車割|配車|乗車|駐車|洗車|車で|車出し(?!:)/.test(flat)) return null;
+  if (/^[※＊*]/.test(line.trim())) return null; // 注意書き（例: ※平島車&鈴木車は…）
   return line.match(/^[\s【\[《<〈「『]*(?:[①-⑳]|\d+[\.\)．]|[🚗🚙🚘■◆●▶]+)?\s*([^\s【】\[\]《》:()、,]{1,12}?)\s*(号車|車)\s*(?:[】\]》>〉」』])?/u);
 }
 
@@ -62,7 +64,22 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const res: CarSplitResult = { cars: [] };
   let cur: ParsedCar | null = null;
+  // 表の形（1行1台: 車名｜運転手｜同乗者…）。Excel・Numbers・スプレッドシートからのコピー
+  let tableMode = false;
+  let stopped = false;
   for (const line of lines) {
+    if (stopped) break;
+    if (/^[※＊*]/.test(line)) continue; // 注意書きは読まない
+    if (/^【?(チーム)?持ち物|^【持/.test(line.replace(/\s/g, ''))) {
+      stopped = true; // 持ち物などの欄から下は配車ではない
+      continue;
+    }
+    if (/^配\s*車(\s|$)/.test(line)) continue; // 表の見出し（配車｜1｜2｜3…）
+    const venue = line.match(/^会\s*場[\s:：]+(.+)$/);
+    if (venue && !cur) {
+      res.destination = venue[1].replace(/[【\[].*$/, '').trim();
+      continue;
+    }
     if (!res.date) {
       const dm = line.match(/(\d{1,2})\s*[\/月]\s*(\d{1,2})\s*日?/);
       if (dm && !isCarHeader(line)) {
@@ -79,6 +96,7 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
     }
     const h = isCarHeader(line);
     if (h) {
+      if (line.includes('\t') || line.split(/\s+/).length >= 4) tableMode = true;
       const name = `${h[1].replace(BULLET_RE, '')}${h[2] === '号車' ? '号車' : '車'}`;
       cur = { name, driver: '', riders: [] };
       res.cars.push(cur);
@@ -93,6 +111,7 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
       if (!res.title && /遠征|大会|試合|練習/.test(line)) res.title = line.replace(/[【】\[\]]/g, '').trim();
       continue;
     }
+    if (tableMode) continue; // 表の形では、車の行以外は読まない
     const isDriverLine = /^(運転手?|ドライバー)/.test(line.replace(BULLET_RE, '')) || /^[(（【\[][^)）】\]]*運転\s*[)）】\]]$/.test(line);
     const drv = isDriverLine ? extractDriver(line) : undefined;
     if (drv) {

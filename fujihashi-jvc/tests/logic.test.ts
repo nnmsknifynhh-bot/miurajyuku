@@ -62,15 +62,15 @@ describe('予定表 → 日別会計ページ', () => {
   });
   it('A・Bチームが同じ日に別の活動（当番も別、片方だけ遠征）', () => {
     const d = emptyData();
-    const rows = parseTable('日付\tチーム\t活動\t会場\t当番\n12/5\tA\tサレジオ杯\tサレジオ中学校\t飯塚\n12/5\tB\t練習\t藤橋小\t高橋');
+    const rows = parseTable('日付\tチーム\t活動\t会場\t当番\n12/5\tA\t市長杯\t中央中学校\t小川\n12/5\tB\t練習\t藤橋小\t高橋');
     const items = tableToItems(rows, guessMapping(rows), BASE);
-    expect(items.map((i) => `${i.team}:${i.activity}:${i.duties}`)).toEqual(['A:サレジオ杯:飯塚', 'B:練習:高橋']);
+    expect(items.map((i) => `${i.team}:${i.activity}:${i.duties}`)).toEqual(['A:市長杯:小川', 'B:練習:高橋']);
     for (const c of diffSchedule(d, items)) applyScheduleChange(d, c);
     const [A, B] = d.days[0].activities;
     expect(d.days).toHaveLength(1);
-    expect([A.team, A.duties[0].name, B.team, B.duties[0].name]).toEqual(['A', '飯塚', 'B', '高橋']);
+    expect([A.team, A.duties[0].name, B.team, B.duties[0].name]).toEqual(['A', '小川', 'B', '高橋']);
     // Bチームの当番だけ交代 → Bだけに差分
-    const ch = diffSchedule(d, tableToItems(parseTable('日付\tチーム\t活動\t会場\t当番\n12/5\tA\tサレジオ杯\tサレジオ中学校\t飯塚\n12/5\tB\t練習\t藤橋小\t田中'), guessMapping(rows), BASE));
+    const ch = diffSchedule(d, tableToItems(parseTable('日付\tチーム\t活動\t会場\t当番\n12/5\tA\t市長杯\t中央中学校\t小川\n12/5\tB\t練習\t藤橋小\t田中'), guessMapping(rows), BASE));
     expect(ch.map((c) => `${c.kind}:${'label' in c ? c.label : ''}`).sort()).toEqual(['addDuty:Bチーム 練習', 'missingDuty:Bチーム 練習']);
     // 遠征はAだけ: 高速あり→Aは集金、Bは配車なし
     A.usesHighway = true;
@@ -83,8 +83,8 @@ describe('予定表 → 日別会計ページ', () => {
     expect(() => addDuty(B, '佐藤父', 2000)).toThrow(/すでに/);
   });
   it('テキストのチーム表記', () => {
-    const r = parseScheduleText('12/5(土) Aチーム サレジオ杯 @サレジオ中学校 当番：飯塚\n12/5(土) 【B】 練習 @藤橋小 当番：高橋', BASE);
-    expect(r.map((x) => `${x.team}:${x.activity}:${x.venue}`)).toEqual(['A:サレジオ杯:サレジオ中学校', 'B:練習:藤橋小']);
+    const r = parseScheduleText('12/5(土) Aチーム 市長杯 @中央中学校 当番：小川\n12/5(土) 【B】 練習 @藤橋小 当番：高橋', BASE);
+    expect(r.map((x) => `${x.team}:${x.activity}:${x.venue}`)).toEqual(['A:市長杯:中央中学校', 'B:練習:藤橋小']);
   });
 });
 
@@ -105,7 +105,7 @@ describe('配車表と交通費', () => {
   });
   it('高速利用の集金お知らせ文（締切は前日・集金先は会計係）', () => {
     const a = newActivity('清原南', '');
-    addDuty(a, '飯塚', null);
+    addDuty(a, '小川', null);
     const t = fareNotice({ ...sampleData().settings, recorderName: '中山' }, '2026-10-25', a);
     expect(t).toContain('🚘10/25(日)清原南遠征');
     expect(t).toContain('【10/24(土)まで】');
@@ -309,11 +309,11 @@ describe('サンプルを消して本番開始', () => {
 
 describe('第2版データの引き継ぎ', () => {
   it('1日の当番・配車を活動へ移す', () => {
-    const v2 = { version: 2, settings: {}, households: [], bills: [], expenses: [], prepSettlements: [], txs: [], days: [{ id: 'd1', date: '2026-12-05', activities: [{ id: 'a1', name: '練習', venue: 'X' }], duties: [{ id: 'u1', name: '飯塚', amount: 3000 }], usesHighway: true, cars: [], driverPay: { confirmed: false, payments: [] }, review: [], history: [] }] };
+    const v2 = { version: 2, settings: {}, households: [], bills: [], expenses: [], prepSettlements: [], txs: [], days: [{ id: 'd1', date: '2026-12-05', activities: [{ id: 'a1', name: '練習', venue: 'X' }], duties: [{ id: 'u1', name: '小川', amount: 3000 }], usesHighway: true, cars: [], driverPay: { confirmed: false, payments: [] }, review: [], history: [] }] };
     const d = migrate(v2);
     expect(d.version).toBe(3);
     expect(d.days[0].activities[0]).toMatchObject({ id: 'a1', team: '', usesHighway: true });
-    expect(d.days[0].activities[0].duties[0].name).toBe('飯塚');
+    expect(d.days[0].activities[0].duties[0].name).toBe('小川');
   });
 });
 
@@ -539,18 +539,18 @@ describe('出納帳CSVの当番準備金', () => {
   const setup = () => {
     const d = emptyData();
     addTx(d, { date: '2026-12-01', counterparty: '女子会計', amount: 48294, direction: 'in', category: 'other', description: '女子会計から' });
-    for (const c of diffSchedule(d, parseScheduleText('12/5 サレジオ杯 @サレジオ中学校 当番：飯塚', '2026-11-30'))) applyScheduleChange(d, c);
+    for (const c of diffSchedule(d, parseScheduleText('12/5 市長杯 @中央中学校 当番：小川', '2026-11-30'))) applyScheduleChange(d, c);
     const day = d.days[0];
     const act = day.activities[0];
     act.duties[0].amount = 2000;
     handPrep(d, day.id, act.id, act.duties[0].id, '2026-12-04');
-    d.expenses.push({ id: 'e1', date: '2026-12-05', purchaser: '飯塚', items: 'お茶', category: 'drink', amount: 162, funding: 'advance', dayId: day.id, activityId: act.id, receiptIds: [], receiptNo: 1, review: [], createdAt: '2026-12-05T10:00:00Z' });
+    d.expenses.push({ id: 'e1', date: '2026-12-05', purchaser: '小川', items: 'お茶', category: 'drink', amount: 162, funding: 'advance', dayId: day.id, activityId: act.id, receiptIds: [], receiptNo: 1, review: [], createdAt: '2026-12-05T10:00:00Z' });
     return { d, day };
   };
   const rows = (d: ReturnType<typeof emptyData>) => ledgerCsv(d, '2026-12-01', '2026-12-31').replace('﻿', '').split('\r\n').map((r) => r.split(','));
   it('精算済みは「渡した・返ってきた」ではなく購入（162円）だけを出金にする', () => {
     const { d, day } = setup();
-    settlePrep(d, day.id, '飯塚', '2026-12-07');
+    settlePrep(d, day.id, '小川', '2026-12-07');
     const r = rows(d);
     const body = r.slice(2, -3);
     expect(body.map((x) => x[4])).toEqual(['', '162']); // 女子会計から（入金）, 飲み物162（出金）
@@ -596,5 +596,86 @@ describe('大会参加費・会計から直接支払い', () => {
     const csv = ledgerCsv(d, '2026-12-01', '2026-12-31');
     expect(csv).toContain('No.5');
     expect(csv).toContain('3000');
+  });
+});
+
+import { sideView, mergeSide } from '../src/lib/side';
+import { boysFeeMonths, receiveBoysFees, feesToCash } from '../src/lib/fees';
+import { ledgerCsvCombined } from '../src/lib/csv';
+
+describe('男子・女子の切り替え', () => {
+  it('データ・残高・名簿・レシート番号は男女別、合算CSVで両方', () => {
+    let full = sampleData(); // 既存データ（side なし）は男子
+    const boysBal = balance(sideView(full, 'boys'));
+    const g = sideView(full, 'girls');
+    expect(g.households).toHaveLength(0);
+    expect(balance(g)).toBe(0);
+    addTx(g, { date: '2026-12-01', counterparty: '前年度', amount: 30000, direction: 'in', category: 'opening', description: '前期繰越金' });
+    g.households = parseRoster('青木 花子, 5年, 青木母\n森 優奈, 4年, 森母', 2500);
+    g.expenses.push({ id: 'ge1', date: '2026-12-05', purchaser: '青木母', items: 'お茶', category: 'drink', amount: 300, funding: 'direct', receiptIds: [], receiptNo: nextReceiptNo(g, '2026-12-05'), review: [], createdAt: '' });
+    full = mergeSide(full, g, 'girls');
+    const b = sideView(full, 'boys');
+    const g2 = sideView(full, 'girls');
+    expect(balance(b)).toBe(boysBal); // 男子は変わらない
+    expect(balance(g2)).toBe(30000);
+    expect(g2.households.map((h) => h.name)).toEqual(['青木家', '森家']);
+    expect(b.households.some((h) => h.name === '青木家')).toBe(false);
+    expect(g2.expenses[0].receiptNo).toBe(1); // 女子のノートは1から
+    const csv = ledgerCsvCombined(full, '2000-01-01', '2100-01-01');
+    expect(csv).toContain('男子,');
+    expect(csv).toContain('女子,');
+    expect(csv).toContain('男女合計');
+  });
+  it('女子の月謝は現金に入り、男子の月謝を預かれる', () => {
+    let full = sampleData();
+    const boysCollected = boysFeeMonths(full).reduce((a, m) => a + m.collected, 0);
+    expect(boysCollected).toBeGreaterThan(0);
+    const g = sideView(full, 'girls');
+    expect(feesToCash(g)).toBe(true);
+    expect(feesToCash(sideView(full, 'boys'))).toBe(false);
+    const m = boysFeeMonths(full).find((x) => x.collected > 0)!;
+    receiveBoysFees(g, m.month, m.collected, '2026-12-31');
+    full = mergeSide(full, g, 'girls');
+    expect(balance(sideView(full, 'girls'))).toBe(m.collected);
+    expect(boysFeeMonths(full).find((x) => x.month === m.month)!.rest).toBe(0);
+    // 女子自身の月謝
+    const g3 = sideView(full, 'girls');
+    g3.households = parseRoster('青木 花子, 5年, 青木母', 2500);
+    createBills(g3, '2027-01');
+    collectFee(g3, g3.bills[0].id, 2500);
+    expect(balance(g3)).toBe(m.collected + 2500);
+    expect(() => receiveBoysFees(sideView(full, 'boys'), m.month, 100)).toThrow(/女子/);
+  });
+});
+
+describe('女子の配車表（Excelの表をコピー）', () => {
+  it('1行1台・先頭が運転手・コーチは0円・注意書きや持ち物は読まない', () => {
+    const t = [
+      '南中招待試合　11月29日(日)',
+      '7時　藤橋セブンイレブン集合',
+      '会　場\t南中学校\t【東京都〇〇区1-2-3】',
+      '配　車\t1\t2\t3\t4\t5\t6\t7',
+      '青木　車\t青木母\t青木祖母\tコーチ\t花子\t美咲\t彩花',
+      '森　車\t森父\t森母\tあおい\t優奈\t陽菜\t千尋',
+      '石川　車\t石川父\t石川母\t野口父\t野口母\t真央\t美羽',
+      '※大西さん・鈴木さん・川村さん・松井さんは、直接会場に8時30分集合に集合して下さい。',
+      '※大西車&鈴木車は、南中学校の駐車場に駐車して下さい。',
+      '【チーム持ち物】\t※大西車に土曜日乗せて下さい。',
+      'ボール(ミカサ12個)\tボールケース(1個)\tプラカード',
+    ].join('\n');
+    const r = parseCarSplit(t, '2026-11-15');
+    expect(r.date).toBe('2026-11-29');
+    expect(r.destination).toBe('南中学校');
+    expect(r.cars.map((c) => `${c.name}:${c.driver}:${c.riders.map((x) => x.name).join('/')}`)).toEqual([
+      '青木車:青木母:青木祖母/コーチ/花子/美咲/彩花',
+      '森車:森父:森母/あおい/優奈/陽菜/千尋',
+      '石川車:石川父:石川母/野口父/野口母/真央/美羽',
+    ]);
+    const people = rosterPeople({ ...emptyData(), households: parseRoster('青木 花子, 5年, 青木母\n青木 美咲, 3年\n森 優奈, 4年, 森母', 2500) });
+    const cars = carsFromParsed(r, people).cars;
+    const hata = cars[0].riders.map((x) => `${x.name}:${x.role}`);
+    expect(hata).toContain('コーチ:coach');
+    expect(hata).toContain('花子:player');
+    expect(hata).toContain('青木祖母:parent');
   });
 });

@@ -3,14 +3,15 @@ import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui';
 import { addTx, balance, CATEGORY_LABEL, currentFiscal, editTx, summarizeByCategory, summarizeByMonth, voidTx } from '../lib/ledger';
 import { receiptNosForTx } from '../lib/receipts';
-import { download, ledgerCsv } from '../lib/csv';
+import { download, ledgerCsv, ledgerCsvCombined } from '../lib/csv';
+import { SIDE_LABEL } from '../lib/types';
 import type { Tx, TxCategory } from '../lib/types';
 import { addMonths, fiscalRange, fmtDate, fmtMonth, monthOf, today, yen } from '../lib/util';
 
 type Range = 'month' | 'fy' | 'all';
 
 export function Ledger() {
-  const { data: d } = useStore();
+  const { data: d, full } = useStore();
   const [view, setView] = useState<'list' | 'sum'>('list');
   const [range, setRange] = useState<Range>('month');
   const [month, setMonth] = useState(monthOf(today()));
@@ -94,8 +95,11 @@ export function Ledger() {
             </tbody>
           </table>
           <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn small" onClick={() => download(`出納帳_${label}.csv`, ledgerCsv(d, from, to))}>
-              ⬇ CSV出力
+            <button className="btn small" onClick={() => download(`出納帳_${SIDE_LABEL[d.side ?? 'boys']}_${label}.csv`, ledgerCsv(d, from, to))}>
+              ⬇ CSV（{SIDE_LABEL[d.side ?? 'boys']}）
+            </button>
+            <button className="btn small" onClick={() => download(`出納帳_男女合算_${label}.csv`, ledgerCsvCombined(full, from, to))}>
+              ⬇ 男女合算CSV
             </button>
           </div>
         </Card>
