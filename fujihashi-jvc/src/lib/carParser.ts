@@ -55,13 +55,18 @@ function splitNames(line: string): string[] {
   }
   return out
     .map((s) => s.replace(/[(（]\s*\d+\s*[名人]?\s*[)）]/g, '').replace(/[。!！]+$/, '').trim())
-    .filter((s) => s && !/^(計|合計)?\d+\s*[名人]$/.test(s) && !/^(以上|よろしく|お願いします)/.test(s));
+    .filter((s) => s && !/^(計|合計)?\d+\s*[名人]$/.test(s) && !/^\d+$/.test(s) && !/^[A-Z]$/.test(s) && !/^(以上|よろしく|お願いします)/.test(s));
 }
 
 /** LINE の車割り文章を解析（ルールベース。AI解析が使えない場合も動作） */
 export function parseCarSplit(input: string, base = today()): CarSplitResult {
   const text = normalizeText(input);
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    // 写真の文字認識で付く表計算ソフトの行番号（例:「33 畑 車 …」）や列の記号（A B C …）を外す
+    .map((l) => (/^\d{1,2}\s*[\/月]\s*\d/.test(l) ? l : l.replace(/^\d{1,3}\s+(?=\D)/, '')))
+    .filter((l) => l && !/^\d+$/.test(l) && !/^([A-Z]\s*){2,}$/.test(l));
   const res: CarSplitResult = { cars: [] };
   let cur: ParsedCar | null = null;
   // 表の形（1行1台: 車名｜運転手｜同乗者…）。Excel・Numbers・スプレッドシートからのコピー
@@ -120,6 +125,15 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
     }
     const clean = line.replace(BULLET_RE, '');
     for (const n of splitNames(clean)) cur.riders.push(classify(n));
+  }
+  // 写真の文字認識で表が「列ごと」に並んだ場合（車名がまとめて先に出て、名前があとに続く）:
+  // 最後の車に全員が入っていて、人数が車の台数で割り切れるときは、列の順に各車へ配り直す
+  const n = res.cars.length;
+  const last = res.cars[n - 1];
+  if (n >= 2 && res.cars.slice(0, -1).every((c) => !c.riders.length && !c.driver) && last && !last.driver && last.riders.length >= n * 2 && last.riders.length % n === 0) {
+    const all = last.riders;
+    last.riders = [];
+    all.forEach((r, i) => res.cars[i % n].riders.push(r));
   }
   for (const c of res.cars) {
     // 運転手の書き方がなければ、先頭に書いてある人を運転手とする（例:【三浦車】三浦母、…）
