@@ -3,7 +3,7 @@ import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
 import { tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
-import { CATEGORY, prepGroups, settlePrep } from '../lib/expense';
+import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
 import { compact } from '../lib/carParser';
@@ -141,7 +141,7 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
                     {e.purchaser}：{e.items || CATEGORY[e.category]}
                   </div>
                   <div className="meta">
-                    {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{e.funding === 'advance' ? '準備金から' : '立て替え'} {e.receiptIds.length > 0 && '📎'}
+                    {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{FUNDING[e.funding]} {e.receiptIds.length > 0 && '📎'}
                   </div>
                 </div>
                 <Amt v={e.amount} />

@@ -580,3 +580,21 @@ describe('前期繰越金', () => {
     expect(r.find((x) => x[1] === '期末残高')![5]).toBe('46294');
   });
 });
+
+describe('大会参加費・会計から直接支払い', () => {
+  it('会計から直接支払った経費は出金を記録（レシート番号つき）、二重記録しない', async () => {
+    const { settleSelfPaid, CATEGORY } = await import('../src/lib/expense');
+    const d = emptyData();
+    addTx(d, { date: '2026-12-01', counterparty: '前年度', amount: 48294, direction: 'in', category: 'opening', description: '前期繰越金' });
+    d.expenses.push({ id: 'e1', date: '2026-12-12', purchaser: '会計', items: '冬季大会', category: 'entry', amount: 3000, funding: 'direct', receiptIds: [], receiptNo: 5, review: [], createdAt: '' });
+    const tx = settleSelfPaid(d, 'e1', '2026-12-12');
+    expect(CATEGORY.entry).toBe('大会参加費');
+    expect(tx.description).toContain('大会参加費 冬季大会');
+    expect(tx.description).toContain('会計から直接支払い');
+    expect(balance(d)).toBe(45294);
+    expect(() => settleSelfPaid(d, 'e1')).toThrow();
+    const csv = ledgerCsv(d, '2026-12-01', '2026-12-31');
+    expect(csv).toContain('No.5');
+    expect(csv).toContain('3000');
+  });
+});

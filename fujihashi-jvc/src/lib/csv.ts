@@ -3,7 +3,7 @@ import { CATEGORY_LABEL } from './ledger';
 import { receiptEntries, receiptNosForTx } from './receipts';
 import { collected, outstanding } from './fees';
 import { actLabel, allRiders, dayTitle, riderFare, ROLE_LABEL } from './day';
-import { CATEGORY, prepGroups } from './expense';
+import { CATEGORY, FUNDING, prepGroups } from './expense';
 import { compact } from './carParser';
 
 const esc = (v: unknown) => {
@@ -74,7 +74,7 @@ export function expensesCsv(d: AppData): string {
   const rows: unknown[][] = [['レシート番号', '購入日', '購入者', '品目', '分類', '金額', '支払い元', '関連する活動', '精算日', 'レシート枚数']];
   for (const e of [...d.expenses].sort((a, b) => a.date.localeCompare(b.date))) {
     const day = d.days.find((x) => x.id === e.dayId);
-    rows.push([e.receiptNo ? `No.${e.receiptNo}` : '', e.date, e.purchaser, e.items, CATEGORY[e.category], e.amount, e.funding === 'advance' ? '事前渡し金' : '立て替え', day ? `${day.date} ${dayTitle(day)}` : '', txDate(d, e.settleTxId), e.receiptIds.length]);
+    rows.push([e.receiptNo ? `No.${e.receiptNo}` : '', e.date, e.purchaser, e.items, CATEGORY[e.category], e.amount, FUNDING[e.funding], day ? `${day.date} ${dayTitle(day)}` : '', txDate(d, e.settleTxId), e.receiptIds.length]);
   }
   return toCsv(rows);
 }

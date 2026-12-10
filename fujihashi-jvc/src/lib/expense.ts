@@ -1,16 +1,18 @@
-import type { AppData, ExpenseCategory } from './types';
+import type { AppData, ExpenseCategory, Funding } from './types';
 import { addTx, AppError } from './ledger';
 import { compact } from './carParser';
 import { fmtDate, nowIso, today, uid } from './util';
 import { allDuties, dayTitle } from './day';
 
-export const CATEGORY: Record<ExpenseCategory, string> = { drink: '飲み物', bento: '弁当', equipment: '備品', other: 'その他' };
+export const CATEGORY: Record<ExpenseCategory, string> = { drink: '飲み物', bento: '弁当', equipment: '備品', entry: '大会参加費', other: 'その他' };
 
-/** 立て替え分を全額支払う */
+export const FUNDING: Record<Funding, string> = { advance: '準備金から', self: '立て替え', direct: '会計から直接支払い' };
+
+/** 立て替え分を全額支払う／会計から直接支払った経費の出金を記録する */
 export function settleSelfPaid(d: AppData, expenseId: string, date = today()) {
   const e = d.expenses.find((x) => x.id === expenseId);
   if (!e) throw new AppError('経費が見つかりません');
-  if (e.funding !== 'self') throw new AppError('事前渡し金からの購入は「差額精算」で精算します');
+  if (e.funding === 'advance') throw new AppError('事前渡し金からの購入は「差額精算」で精算します');
   if (e.settleTxId) throw new AppError('すでに精算済みです');
   if (!(e.amount > 0)) throw new AppError('金額を入力してください');
   const tx = addTx(d, {
@@ -19,7 +21,7 @@ export function settleSelfPaid(d: AppData, expenseId: string, date = today()) {
     amount: e.amount,
     direction: 'out',
     category: 'expense',
-    description: `${CATEGORY[e.category]} ${e.items}（${e.date} 購入・立て替え）`,
+    description: `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}（${e.date} ${e.funding === 'direct' ? '会計から直接支払い' : '購入・立て替え'}）`,
     related: { kind: 'expense', id: e.id },
     sourceKey: `expense:${e.id}`,
   });

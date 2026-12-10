@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { ReceiptImg } from '../components/Receipt';
-import { CATEGORY, settleSelfPaid } from '../lib/expense';
+import { FUNDING, CATEGORY, settleSelfPaid } from '../lib/expense';
 import { actLabel, allDuties, dayTitle } from '../lib/day';
 import { voidTx } from '../lib/ledger';
 import type { Expense, ExpenseCategory, Funding } from '../lib/types';
@@ -14,7 +14,7 @@ export function Expenses() {
   const { data: d } = useStore();
   const [f, setF] = useState<'open' | 'all' | 'receipts'>('open');
   const list = [...d.expenses]
-    .filter((e) => f === 'all' || (e.funding === 'self' ? !e.settleTxId : !d.prepSettlements.some((p) => p.dayId === e.dayId)))
+    .filter((e) => f === 'all' || (e.funding === 'advance' ? !d.prepSettlements.some((p) => p.dayId === e.dayId) : !e.settleTxId))
     .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <>
@@ -39,10 +39,10 @@ export function Expenses() {
                         {e.receiptNo && <span className="chip info">No.{e.receiptNo}</span>} {e.purchaser}：{e.items || CATEGORY[e.category]} {e.review.length > 0 && <span className="chip warn">要確認</span>}
                       </div>
                       <div className="meta">
-                        {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{e.funding === 'advance' ? '準備金から' : '立て替え'}
+                        {fmtDate(e.date)}購入・{CATEGORY[e.category]}・{FUNDING[e.funding]}
                         {day ? `・${fmtDate(day.date)} ${act ? actLabel(act) : dayTitle(day)}` : e.category === 'equipment' ? '・備品（活動なし）' : ''} {e.receiptIds.length > 0 && '📎'}{' '}
                         {e.receiptGroup && <span className="chip info">同じレシート</span>}{' '}
-                        {e.funding === 'self' && (e.settleTxId ? <span className="chip ok">精算済</span> : <span className="chip warn">未精算</span>)}
+                        {e.funding !== 'advance' && (e.settleTxId ? <span className="chip ok">{e.funding === 'direct' ? '支払済' : '精算済'}</span> : <span className="chip warn">未精算</span>)}
                       </div>
                     </div>
                     <Amt v={e.amount} />
@@ -108,7 +108,9 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
         // 同じレシートを分けた明細は番号をそろえる
         if (e.receiptGroup) for (const y of x.expenses) if (y.receiptGroup === e.receiptGroup && !y.settleTxId) y.receiptNo = e.receiptNo;
       } else x.expenses.push({ ...e, receiptGroup: group }, ...lines);
-    }, lines.length ? `${lines.length + 1}件に分けて保存しました（合計 ${yen(total)}）` : '保存しました');
+      // 会計から直接支払った経費は、保存と同時に出金を記録（購入日の日付で）
+      if (e.funding === 'direct') for (const id of [e.id, ...lines.map((l) => l.id)]) settleSelfPaid(x, id, e.date);
+    }, e.funding === 'direct' ? `保存し、出納帳に出金 ${yen(total)} を記録しました` : lines.length ? `${lines.length + 1}件に分けて保存しました（合計 ${yen(total)}）` : '保存しました');
     if (ok) history.back();
   };
 
@@ -211,7 +213,14 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
             )}
             <div>
               <div className="muted" style={{ marginBottom: 4 }}>支払い元</div>
-              <Seg<Funding> value={e.funding} onChange={(v) => !locked && set({ funding: v })} options={[['advance', '会計から事前に渡したお金'], ['self', '自分で立て替え']]} />
+              <Seg<Funding> value={e.funding} onChange={(v) => !locked && set({ funding: v })} options={[['advance', '準備金から'], ['self', '立て替え'], ['direct', '会計から直接']]} />
+              <div className="muted" style={{ marginTop: 4 }}>
+                {e.funding === 'advance'
+                  ? '当番に事前に渡した準備金で買った（活動ページの差額精算でまとめて精算）'
+                  : e.funding === 'self'
+                    ? '自分のお金で立て替えた（あとで会計から支払う）'
+                    : '会計の現金から直接支払った（保存すると出納帳に出金を記録します）'}
+              </div>
             </div>
             <Field label={`関連する活動${e.category === 'equipment' ? '（備品は無しでも可）' : ''}`}>
               <select
@@ -240,6 +249,16 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
             )}
           </div>
         </Card>
+        {existing && existing.funding === 'direct' && existing.settleTxId && (
+          <Card title="支払い">
+            <div className="row">
+              <span className="chip ok">会計から支払済 {fmtDate(d.txs.find((t) => t.id === existing.settleTxId)?.date)} {yen(existing.amount)}</span>
+              <button className="btn small" onClick={() => update((x) => voidTx(x, existing.settleTxId!, '支払いの取り消し'), '出金を取り消しました（内容を直して保存し直せます）')}>
+                出金を取り消す
+              </button>
+            </div>
+          </Card>
+        )}
         {existing && existing.funding === 'self' && (
           <Card title="立て替えの精算">
             {existing.settleTxId ? (

@@ -118,7 +118,7 @@ export const CATEGORY_LABEL: Record<TxCategory, string> = {
   driver: '運転手への交通費',
   prep: '当番準備金',
   prepSettle: '準備金の差額精算',
-  expense: '経費（立て替え精算）',
+  expense: '経費',
   opening: '繰越',
   other: 'その他',
 };
