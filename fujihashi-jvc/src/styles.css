@@ -162,3 +162,6 @@ label.field > * { min-width: 0; max-width: 100%; }
 .side-switch button.on.girls { background: var(--girls); color: #fff; }
 .topbar.side-boys { box-shadow: inset 0 -3px 0 var(--boys); }
 .topbar.side-girls { box-shadow: inset 0 -3px 0 var(--girls); }
+/* 設定のCSVボタン: 2列に並べ、文字が縦に折り返されないように */
+.csv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.csv-grid .btn { width: 100%; white-space: normal; word-break: keep-all; line-height: 1.3; padding: 10px 6px; }

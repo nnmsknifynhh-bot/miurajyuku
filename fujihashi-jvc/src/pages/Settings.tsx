@@ -198,13 +198,13 @@ export function SettingsPage() {
         </Card>
 
         <Card title="CSV出力">
-          <div className="fab-row">
-            <button className="btn small" onClick={() => download(`出納帳_${SIDE_LABEL[d.side ?? 'boys']}_${today()}.csv`, ledgerCsv(d, '0000-01-01', '9999-12-31'))}>出納帳（{SIDE_LABEL[d.side ?? 'boys']}）</button>
-            <button className="btn small" onClick={() => download(`出納帳_男女合算_${today()}.csv`, ledgerCsvCombined(full, '0000-01-01', '9999-12-31'))}>出納帳（男女合算）</button>
-            <button className="btn small" onClick={() => download(`月謝_${today()}.csv`, feesCsv(d))}>月謝</button>
-            <button className="btn small" onClick={() => download(`交通費_${today()}.csv`, transportCsv(d))}>交通費</button>
-            <button className="btn small" onClick={() => download(`経費_${today()}.csv`, expensesCsv(d))}>経費</button>
-            <button className="btn small" onClick={() => download(`レシート番号_${today()}.csv`, receiptsCsv(d))}>レシート番号</button>
+          <div className="csv-grid">
+            <button className="btn" onClick={() => download(`出納帳_${SIDE_LABEL[d.side ?? 'boys']}_${today()}.csv`, ledgerCsv(d, '0000-01-01', '9999-12-31'))}>出納帳（{SIDE_LABEL[d.side ?? 'boys']}）</button>
+            <button className="btn" onClick={() => download(`出納帳_男女合算_${today()}.csv`, ledgerCsvCombined(full, '0000-01-01', '9999-12-31'))}>出納帳（男女合算）</button>
+            <button className="btn" onClick={() => download(`月謝_${today()}.csv`, feesCsv(d))}>月謝</button>
+            <button className="btn" onClick={() => download(`交通費_${today()}.csv`, transportCsv(d))}>交通費</button>
+            <button className="btn" onClick={() => download(`経費_${today()}.csv`, expensesCsv(d))}>経費</button>
+            <button className="btn" onClick={() => download(`レシート番号_${today()}.csv`, receiptsCsv(d))}>レシート番号</button>
           </div>
         </Card>
 
