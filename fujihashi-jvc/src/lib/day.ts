@@ -442,15 +442,17 @@ export function fareBalance(d: AppData, act: Activity) {
   return { collected, paid, diff: collected - paid, expectedIn: stats.expected, plannedPay, plannedDiff: plannedPay === null ? null : stats.expected - plannedPay, done };
 }
 
-export const KIND_LABEL: Record<ActKind, string> = { practice: '練習', match: '練習試合', expedition: '遠征', tournament: '大会', camp: '合宿' };
+export const KIND_LABEL: Record<ActKind, string> = { practice: '練習', match: '練習試合・遠征', expedition: '練習試合・遠征', tournament: '大会', camp: '合宿' };
+/** 画面に並べる種類（遠征は練習試合と同じ扱い） */
+export const KIND_CHOICES: ActKind[] = ['practice', 'match', 'tournament', 'camp'];
 /** 種類が未設定のときは活動名から推測（表示だけ。選ぶと保存） */
 export function kindOf(a: Activity): ActKind | undefined {
-  if (a.kind) return a.kind;
+  if (a.kind) return a.kind === 'expedition' ? 'match' : a.kind;
   const n = a.name;
   if (/合宿/.test(n)) return 'camp';
   if (/練習試合/.test(n)) return 'match';
   if (/大会|杯|カップ|マッチ|リーグ|交流戦/.test(n)) return 'tournament';
-  if (/遠征/.test(n)) return 'expedition';
+  if (/遠征/.test(n)) return 'match';
   if (/練習/.test(n)) return 'practice';
   return undefined;
 }

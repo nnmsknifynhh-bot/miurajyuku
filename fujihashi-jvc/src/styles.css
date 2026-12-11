@@ -186,6 +186,6 @@ button.chip { border: 0; cursor: pointer; font-size: 12px; padding: 6px 10px; }
 .sum-table td.num { text-align: right; white-space: nowrap; }
 .sum-table .muted { font-size: 12px; margin-left: 4px; }
 /* 活動の種類（練習／練習試合／遠征／大会／合宿） */
-.kind-seg { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; }
+.kind-seg { display: grid; grid-template-columns: 1fr 1.6fr 1fr 1fr; gap: 4px; margin-top: 4px; }
 .kind-seg button { min-width: 0; padding: 0 2px; white-space: nowrap; min-height: 40px; border: 1px solid var(--line); background: var(--card); border-radius: 10px; font-weight: 600; font-size: 13px; color: var(--text); cursor: pointer; }
 .kind-seg button.on { background: var(--primary); border-color: var(--primary); color: #fff; }

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
-import { KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -218,7 +218,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
   const suffix = day.activities.length > 1 ? `（${actLabel(a)}）` : '';
   const kind = kindOf(a);
   const setKind = (k: ActKind) => {
-    if (k === a.kind) return;
+    if (k === kindOf(a) && a.kind) return;
     if (a.kind === 'camp' || (a.campId && k !== 'camp')) {
       const has = a.campId && d.txs.some((t) => !t.voided && t.related?.kind === 'camp' && t.related.id === a.campId);
       if (has) return alert('合宿費の集金や支払いが記録されているため、種類を変えられません（先に出納帳で取り消してください）');
@@ -256,7 +256,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
         <div className="field" style={{ marginTop: 8 }}>
           種類
           <div className="kind-seg">
-            {(Object.keys(KIND_LABEL) as ActKind[]).map((k) => (
+            {KIND_CHOICES.map((k) => (
               <button key={k} type="button" className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
                 {KIND_LABEL[k]}
               </button>
