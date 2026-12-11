@@ -330,7 +330,7 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
           <input type="text" value={h.name} onChange={(e) => set({ name: e.target.value })} placeholder="三浦家" />
         </Field>
         <Field label="保護者（呼び方）">
-          <input type="text" value={h.guardian} onChange={(e) => set({ guardian: e.target.value })} placeholder="三浦母" />
+          <input type="text" value={h.guardian} onChange={(e) => set({ guardian: e.target.value })} placeholder="三浦母・三浦父" />
         </Field>
       </div>
       <Card title="選手">

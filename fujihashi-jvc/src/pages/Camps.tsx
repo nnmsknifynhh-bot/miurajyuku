@@ -107,7 +107,8 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   // 名簿から追加（その側の名簿。選手と保護者）
   const rosterRows = d.households.filter((h) => h.active).flatMap((h) => [
     ...h.children.map((ch) => ({ key: `c:${ch.id}`, name: ch.name, role: 'player' as CampRole, household: h.name })),
-    ...(h.guardian ? [{ key: `g:${h.id}`, name: h.guardian, role: 'parent' as CampRole, household: h.name }] : []),
+    // 保護者が「戸谷母・戸谷父」のように2人以上のときは1人ずつ
+    ...h.guardian.split(/[・、,，/／]/).map((g) => g.trim()).filter((g) => g && !/（保護者）$/.test(g)).map((g, i) => ({ key: `g:${h.id}:${i}`, name: g, role: 'parent' as CampRole, household: h.name })),
   ]);
   const already = new Set(c.members.map((m) => `${m.role}:${m.name}`));
   const addPicked = () =>
