@@ -40,7 +40,8 @@ export interface Settings {
   insuranceFee?: number; // スポーツ保険
   /** 月謝の回収期限ルール（要確認のため選択式） */
   feeDueRule: DueRule;
-  feeDueFixed?: boolean; // 月謝の期限ルールを前月末に直したか（移行用）
+  feeDueFixed?: boolean;
+  feeOtherSideFixed?: boolean; // 移行用（「もう一方で払う」家庭を在籍に戻した）
   autoLockMinutes: number;
   closedThrough?: string;
   /** 月謝を出納帳（現金残高）から外し済みか */

@@ -835,3 +835,16 @@ describe('学年別の月謝と入部時の受け取り', () => {
     expect(g.txs.at(-1)?.voided).toBeTruthy();
   });
 });
+
+import { migrate as mig } from '../src/lib/defaults';
+describe('もう一方で払う家庭の在籍', () => {
+  it('退部・休部になっていたら1回だけ在籍に戻す', () => {
+    const d = sampleData();
+    d.households[0].feeOtherSide = true;
+    d.households[0].active = false;
+    const m = mig(JSON.parse(JSON.stringify(d)));
+    expect(m.households[0].active).toBe(true);
+    m.households[0].active = false; // その後、本当に退部にした場合は戻さない
+    expect(mig(JSON.parse(JSON.stringify(m))).households[0].active).toBe(false);
+  });
+});

@@ -65,6 +65,11 @@ export function migrate(raw: unknown): AppData {
     }
     out.settings.feeDueFixed = true;
   }
+  // 「月謝はもう一方の側で払う」にした家庭が退部・休部になっていたのを在籍に戻す（1回だけ）
+  if (!out.settings.feeOtherSideFixed) {
+    for (const h of out.households) if (h.feeOtherSide && !h.active) h.active = true;
+    out.settings.feeOtherSideFixed = true;
+  }
   return out;
 }
 

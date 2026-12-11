@@ -376,7 +376,7 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
           </button>
         </div>
       </Card>
-      <Check checked={!!h.feeOtherSide} onChange={(b) => set({ feeOtherSide: b || undefined })} label={`月謝は${other}側で払う（${other}にも兄弟がいる家庭）`} />
+      <Check checked={!!h.feeOtherSide} onChange={(b) => set({ feeOtherSide: b || undefined, active: b ? true : h.active })} label={`月謝は${other}側で払う（${other}にも兄弟がいる家庭）`} />
       {h.feeOtherSide ? (
         <div className="muted" style={{ fontSize: 13 }}>この家庭は{here}側では月謝袋を作りません。{other}側の名簿で月謝の金額を入れてください。配車や合宿では、{here}の選手として使えます。</div>
       ) : (
@@ -398,7 +398,7 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
           )}
         </>
       )}
-      <Check checked={h.active} onChange={(b) => set({ active: b })} label="在籍中（月謝袋を作成する）" />
+      <Check checked={h.active} onChange={(b) => set({ active: b })} label={h.feeOtherSide ? '在籍中（チェックを外すと退部・休部）' : '在籍中（月謝袋を作成する）'} />
       {dirty && <div className="alert warn">まだ保存されていません。下の「保存」を押してください。</div>}
       <button className="btn primary block" disabled={!h.name.trim()} onClick={() => props.onSave({ ...h, children: h.children.filter((c) => c.name.trim()) })}>
         保存
