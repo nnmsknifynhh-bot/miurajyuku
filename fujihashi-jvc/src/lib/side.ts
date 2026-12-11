@@ -2,14 +2,14 @@
 // 画面や計算は view だけを見るので、残高・レシート番号・名簿などは自然に男女別になる。
 import type { AppData, Side } from './types';
 
-const LISTS = ['households', 'bills', 'days', 'expenses', 'prepSettlements', 'txs'] as const;
+const LISTS = ['households', 'bills', 'days', 'expenses', 'prepSettlements', 'txs', 'camps'] as const;
 type ListKey = (typeof LISTS)[number];
 
 export const sideOf = (x: { side?: Side }): Side => x.side ?? 'boys';
 
 export function sideView(full: AppData, side: Side): AppData {
   const v = { ...full, side } as AppData;
-  for (const k of LISTS) (v as unknown as Record<ListKey, { side?: Side }[]>)[k] = (full[k] as { side?: Side }[]).filter((x) => sideOf(x) === side);
+  for (const k of LISTS) (v as unknown as Record<ListKey, { side?: Side }[]>)[k] = ((full[k] ?? []) as { side?: Side }[]).filter((x) => sideOf(x) === side);
   return v;
 }
 
@@ -18,8 +18,8 @@ export function mergeSide(full: AppData, view: AppData, side: Side): AppData {
   const out = { ...view } as AppData;
   delete out.side;
   for (const k of LISTS) {
-    const others = (full[k] as { side?: Side }[]).filter((x) => sideOf(x) !== side);
-    const mine = (view[k] as { side?: Side }[]).map((x) => (x.side ? x : { ...x, side }));
+    const others = ((full[k] ?? []) as { side?: Side }[]).filter((x) => sideOf(x) !== side);
+    const mine = ((view[k] ?? []) as { side?: Side }[]).map((x) => (x.side ? x : { ...x, side }));
     (out as unknown as Record<ListKey, unknown[]>)[k] = [...others, ...mine];
   }
   return out;

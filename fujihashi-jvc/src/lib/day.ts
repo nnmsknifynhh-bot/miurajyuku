@@ -420,3 +420,24 @@ export function fareNotice(s: Settings, date: string, act: Activity, side: Side 
   const amount = p === q ? `1人(運転手は除く)${p.toLocaleString()}円` : `選手${p.toLocaleString()}円・保護者${q.toLocaleString()}円(運転手は除く)`;
   return ['お疲れさまです！', '', `🚘${fmtDate(date)}${event}`, '', '高速使用しますので、', `【${fmtDate(addDays(date, -1))}まで】`, `に${amount}を${collector}までよろしくお願い致します🙇🏻‍♀️`].join('\n');
 }
+
+/** 遠征ごとの交通費の収支（集めた交通費 − 運転手へ払った交通費・P代）。余りは部費へ、不足は部費から */
+export function fareBalance(d: AppData, act: Activity) {
+  const txs = d.txs.filter((t) => !t.voided && t.related?.kind === 'day' && t.related.activityId === act.id);
+  const collected = txs.filter((t) => t.category === 'transport' && t.direction === 'in').reduce((a, t) => a + t.amount, 0);
+  const paid = txs.filter((t) => t.category === 'driver' && t.direction === 'out').reduce((a, t) => a + t.amount, 0);
+  const stats = fareStats(d.settings, act);
+  const base = driverBase(act);
+  let plannedPay: number | null = 0;
+  for (const p of act.driverPay.payments) {
+    if (p.txId) plannedPay! += d.txs.find((t) => t.id === p.txId)?.amount ?? 0;
+    else {
+      const f = p.amountOverride ?? base;
+      if (f === null) plannedPay = null;
+      else if (plannedPay !== null) plannedPay += f + (p.parkingYen ?? 0);
+    }
+  }
+  const unpaidDrivers = act.driverPay.payments.filter((p) => !p.txId).length;
+  const done = stats.unpaid.length === 0 && stats.unknown.length === 0 && unpaidDrivers === 0 && (collected > 0 || paid > 0);
+  return { collected, paid, diff: collected - paid, expectedIn: stats.expected, plannedPay, plannedDiff: plannedPay === null ? null : stats.expected - plannedPay, done };
+}

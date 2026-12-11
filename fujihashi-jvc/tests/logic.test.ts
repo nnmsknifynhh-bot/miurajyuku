@@ -724,3 +724,69 @@ describe('記録者は表示中の側の会計係', () => {
     expect(recorderOf({ ...d, side: 'girls' })).toBe(d.settings.recorderName);
   });
 });
+
+import { campStats, collectCampExtra, collectCampFee, fixExtra, newCamp, payCampCost, planExtra } from '../src/lib/camp';
+import { fareBalance } from '../src/lib/day';
+import { balance as cashBalance, voidTx as voidT } from '../src/lib/ledger';
+
+describe('合宿', () => {
+  const setup = () => {
+    const d = sampleData();
+    const c = newCamp('夏合宿', '2027-08-01');
+    c.feePlayer = 10000;
+    c.feeParent = 8000;
+    c.members = [
+      { id: 'p1', name: '花子', role: 'player', household: '青木家' },
+      { id: 'p2', name: '美咲', role: 'player', household: '青木家' },
+      { id: 'g1', name: '青木母', role: 'parent', household: '青木家' },
+      { id: 'p3', name: '陽菜', role: 'player', household: '森家' },
+    ];
+    d.camps = [c];
+    return { d, c };
+  };
+  it('選手と保護者で金額が違う・集金すると現金に入る・取り消せる', () => {
+    const { d, c } = setup();
+    const before = cashBalance(d);
+    collectCampFee(d, c, 'p1', '2027-07-20');
+    const g = collectCampFee(d, c, 'g1', '2027-07-20');
+    expect(cashBalance(d) - before).toBe(18000);
+    expect(campStats(d, c).expected).toBe(38000);
+    voidT(d, g.id, 'テスト');
+    expect(campStats(d, c).collected).toBe(10000);
+    expect(() => collectCampFee(d, c, 'p1')).toThrow(/二重/);
+  });
+  it('余りは部費へ（不足なし）', () => {
+    const { d, c } = setup();
+    payCampCost(d, c, { date: '2027-08-02', payee: '旅館', item: '宿泊費', amount: 30000 });
+    const st = campStats(d, c);
+    expect(st.plannedDiff).toBe(8000);
+    expect(st.shortage).toBe(0);
+  });
+  it('不足は3通りの割り方で追加集金', () => {
+    const { d, c } = setup();
+    payCampCost(d, c, { date: '2027-08-02', payee: '旅館', item: '宿泊費', amount: 41000 });
+    const st = campStats(d, c);
+    expect(st.shortage).toBe(3000);
+    expect(planExtra(c, 3000, 'person', 10)).toMatchObject({ per: 750, total: 3000 });
+    expect(planExtra(c, 3000, 'player', 10)).toMatchObject({ per: 1000, total: 3000 });
+    const h = planExtra(c, 3000, 'household', 100);
+    expect(h.per).toBe(1500);
+    expect(h.units.map((u) => u.memberId)).toEqual(['g1', 'p3']); // 家庭の代表は保護者
+    fixExtra(d, c, 3000, 'household', 100);
+    collectCampExtra(d, c, 'g1', '2027-08-05');
+    expect(campStats(d, c).extraCollected).toBe(1500);
+    expect(campStats(d, c).shortage).toBe(0);
+    expect(() => fixExtra(d, c, 3000, 'person', 10)).toThrow(/受け取った/);
+  });
+});
+
+describe('遠征ごとの交通費の収支', () => {
+  it('集めた交通費 − 運転手への支払い', () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.length > 0 && a.usesHighway))!;
+    const act = day.activities.find((a) => a.cars.length > 0)!;
+    const fb0 = fareBalance(d, act);
+    expect(fb0.diff).toBe(fb0.collected - fb0.paid);
+    expect(fb0.expectedIn).toBeGreaterThan(0);
+  });
+});

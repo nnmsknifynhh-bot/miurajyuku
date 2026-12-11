@@ -1,10 +1,11 @@
+import { CAMP_ROLE_LABEL, campStats, costTxs, extraTx, feeTx, memberFee } from './camp';
 import type { AppData } from './types';
 import { SIDE_LABEL } from './types';
 import { sideView } from './side';
 import { CATEGORY_LABEL } from './ledger';
 import { receiptEntries, receiptNosForTx } from './receipts';
 import { collected, outstanding } from './fees';
-import { actLabel, allRiders, dayTitle, riderFare, ROLE_LABEL } from './day';
+import { actLabel, allRiders, fareBalance, dayTitle, riderFare, ROLE_LABEL } from './day';
 import { CATEGORY, FUNDING, prepGroups } from './expense';
 import { compact } from './carParser';
 
@@ -28,6 +29,10 @@ export function ledgerCsv(d: AppData, from: string, to: string): string {
       return day ? `${day.date} ${dayTitle(day)}` : '';
     }
     if (t.related.kind === 'expense') return '経費';
+    if (t.related.kind === 'camp') {
+      const c = d.camps?.find((x) => x.id === t.related!.id);
+      return c ? `${c.startDate} ${c.name || '合宿'}` : '合宿';
+    }
     return '月謝';
   };
   const rows: unknown[][] = [['日付', '区分', '相手', '入金', '出金', '残高', '内容', '科目', 'レシート番号', '関連する活動']];
@@ -197,5 +202,39 @@ export function ledgerCsvCombined(full: AppData, from: string, to: string): stri
   rows.push(['男女合計', '', '前期繰越', '', '', '', sum('opening'), '', '', '', '']);
   rows.push(['男女合計', '', '合計', '', sum('inSum'), sum('outSum'), '', '', '', '', '']);
   rows.push(['男女合計', '', '期末残高', '', '', '', sum('end'), summary.map((x) => `${x.side} ${x.end.toLocaleString()}円`).join(' ／ '), '', '', '']);
+  return toCsv(rows);
+}
+
+/** 遠征ごとの交通費の収支（余り→部費へ／不足→部費から） */
+export function fareBalanceCsv(d: AppData): string {
+  const rows: unknown[][] = [['日付', '活動（チーム）', '高速利用', '集めた交通費', '運転手へ支払い（交通費・P代）', '差額', '結果']];
+  let sumIn = 0;
+  let sumOut = 0;
+  for (const day of [...d.days].sort((a, b) => a.date.localeCompare(b.date)))
+    for (const act of day.activities) {
+      const fb = fareBalance(d, act);
+      if (fb.collected === 0 && fb.paid === 0) continue;
+      sumIn += fb.collected;
+      sumOut += fb.paid;
+      rows.push([day.date, actLabel(act), act.usesHighway === null ? '要確認' : act.usesHighway ? 'あり' : 'なし', fb.collected, fb.paid, fb.diff, `${fb.diff >= 0 ? '余り→部費へ' : '不足→部費から'}${fb.done ? '' : '（未完了）'}`]);
+    }
+  rows.push(['', '合計', '', sumIn, sumOut, sumIn - sumOut, sumIn - sumOut >= 0 ? '余り→部費へ' : '不足→部費から']);
+  return toCsv(rows);
+}
+
+/** 合宿の参加者・集金・支払い・収支 */
+export function campsCsv(d: AppData): string {
+  const rows: unknown[][] = [['合宿', '日付', '区分', '名前・内容', '選手/保護者', '家庭', '金額', '集金・支払い日']];
+  for (const c of [...(d.camps ?? [])].sort((a, b) => a.startDate.localeCompare(b.startDate))) {
+    const name = `${c.startDate} ${c.name || '合宿'}`;
+    for (const m of c.members) {
+      const t = feeTx(d, c, m);
+      rows.push([name, c.startDate, '合宿費', m.name, CAMP_ROLE_LABEL[m.role], m.household ?? '', memberFee(c, m) ?? '要確認', t?.date ?? '未集金']);
+    }
+    for (const l of c.extra?.lines ?? []) rows.push([name, c.startDate, '追加集金', l.label, '', '', l.amount, extraTx(d, c, l.memberId)?.date ?? '未集金']);
+    for (const t of costTxs(d, c)) rows.push([name, t.date, '支払い', `${t.description.replace(/^\S+ \S+ /, '')}（${t.counterparty}）`, '', '', -t.amount, t.date]);
+    const st = campStats(d, c);
+    rows.push([name, '', '収支', st.plannedDiff >= 0 ? '余り→部費へ' : '不足→追加集金', '', '', st.plannedDiff, c.closedAt ? `締め ${c.closedAt}` : '']);
+  }
   return toCsv(rows);
 }

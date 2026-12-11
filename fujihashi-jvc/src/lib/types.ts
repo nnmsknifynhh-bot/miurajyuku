@@ -176,9 +176,36 @@ export interface PrepSettlement { id: ID; side?: Side; dayId: ID; person: string
 /** 女子の会計係が男子から月謝を預かった記録 */
 export interface FeeTransfer { id: ID; month: string; amount: number; date: string; txId?: ID }
 
-export type TxCategory = 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'opening' | 'other';
+/** 合宿：みんなから合宿費を集め、支払いをして、余りは部費へ・不足はみんなから追加で集める */
+export type CampRole = 'player' | 'parent';
+export type CampSplit = 'person' | 'household' | 'player'; // 不足分の割り方: 参加者全員 / 家庭ごと / 選手だけ
+export interface CampMember {
+  id: ID;
+  name: string;
+  role: CampRole;
+  household?: string; // 家庭（家庭ごとに割るときの単位）
+  amount?: number; // 合宿費の個別金額（空欄なら選手/保護者の金額）
+}
+export interface CampExtra { split: CampSplit; round: number; total: number; lines: { memberId: ID; label: string; amount: number }[]; at: string }
+export interface Camp {
+  id: ID;
+  side?: Side; // 未設定は男子
+  name: string;
+  startDate: string;
+  endDate?: string;
+  venue?: string;
+  feePlayer: number | null; // null = 要確認
+  feeParent: number | null;
+  members: CampMember[];
+  extra?: CampExtra; // 不足分の追加集金（確定した割り当て）
+  closedAt?: string; // 精算を締めた日
+  notes?: string;
+  createdAt: string;
+}
 
-export interface TxRelated { kind: 'fee' | 'day' | 'expense'; id: ID; subId?: ID; activityId?: ID }
+export type TxCategory = 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'camp' | 'opening' | 'other';
+
+export interface TxRelated { kind: 'fee' | 'day' | 'expense' | 'camp'; id: ID; subId?: ID; activityId?: ID }
 
 export interface TxRevision {
   at: string;
@@ -223,6 +250,7 @@ export interface AppData {
   prepSettlements: PrepSettlement[];
   txs: Tx[];
   feeTransfers?: FeeTransfer[];
+  camps?: Camp[];
   /** 画面に表示中の男子・女子（その時だけの値で、保存・共有はしない） */
   side?: Side;
 }

@@ -114,6 +114,7 @@ export function editTx(
 
 export const CATEGORY_LABEL: Record<TxCategory, string> = {
   fee: '月謝',
+  camp: '合宿',
   feeTransfer: '月謝預かり（男子から）',
   transport: '遠征交通費（集金）',
   driver: '運転手への交通費',

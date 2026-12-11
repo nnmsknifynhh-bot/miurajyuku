@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
-import { tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -527,6 +527,32 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
           </div>
         </Card>
       )}
+      {(() => {
+        const fb = fareBalance(d, a);
+        if (fb.collected === 0 && fb.paid === 0 && !(fb.expectedIn > 0)) return null;
+        const diff = fb.done ? fb.diff : fb.plannedDiff;
+        return (
+          <Card title={`📊 交通費の収支${suffix}`}>
+            <table className="sum-table">
+              <tbody>
+                <tr><td>集めた交通費</td><td className="num">{yen(fb.collected)}<span className="muted">（予定 {yen(fb.expectedIn)}）</span></td></tr>
+                <tr><td>運転手へ支払った交通費・P代</td><td className="num">{fb.paid ? "−" : ""}{yen(fb.paid)}{fb.plannedPay !== null && fb.plannedPay !== fb.paid && <span className="muted">（予定 {yen(fb.plannedPay)}）</span>}</td></tr>
+                <tr><td><b>差額</b></td><td className="num"><b>{fb.diff < 0 ? '−' : ''}{yen(Math.abs(fb.diff))}</b></td></tr>
+              </tbody>
+            </table>
+            {diff === null ? (
+              <div className="muted" style={{ marginTop: 6 }}>運転手への金額が確定すると、余りか不足かを計算します。</div>
+            ) : diff === 0 ? (
+              <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>過不足なし</div>
+            ) : diff > 0 ? (
+              <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>{fb.done ? '' : '全員の集金・支払いが済むと '}余り <b>{yen(diff)}</b> → <b>部費へ</b></div>
+            ) : (
+              <div className="alert warn" style={{ display: 'block', marginTop: 8 }}>{fb.done ? '' : '全員の集金・支払いが済むと '}不足 <b>{yen(-diff)}</b> → <b>部費から</b></div>
+            )}
+            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>現金は1つの財布のままです。遠征ごとに、交通費が余ったか足りなかったかを確認するための表示です。</div>
+          </Card>
+        );
+      })()}
     </section>
   );
 }

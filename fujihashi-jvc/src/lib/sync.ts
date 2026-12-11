@@ -186,6 +186,7 @@ export function mergeData(baseJson: string, local: AppData, remoteJson: string):
     prepSettlements: mergeList(base.prepSettlements ?? [], l.prepSettlements, remote.prepSettlements ?? [], (a) => keep(a)),
     txs: mergeList(base.txs ?? [], l.txs, remote.txs ?? [], pickTx),
     feeTransfers: mergeList(base.feeTransfers ?? [], l.feeTransfers ?? [], remote.feeTransfers ?? [], (a) => a),
+    camps: mergeList(base.camps ?? [], l.camps ?? [], remote.camps ?? [], (a) => keep(a)),
     sync: local.sync,
   };
   repairLinks(merged);

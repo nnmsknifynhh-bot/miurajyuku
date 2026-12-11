@@ -177,3 +177,11 @@ label.field > * { min-width: 0; max-width: 100%; }
   :root[data-side="boys"] .topbar { background: #18223a; }
   .cal .sat { color: #6aa2ff; }
 }
+/* 合宿・交通費の収支 */
+.alert.ok { background: var(--ok-weak); color: var(--ok); }
+.row-link { display: flex; align-items: center; gap: 8px; width: 100%; color: inherit; text-decoration: none; }
+button.chip { border: 0; cursor: pointer; font-size: 12px; padding: 6px 10px; }
+.sum-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.sum-table td { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sum-table td.num { text-align: right; white-space: nowrap; }
+.sum-table .muted { font-size: 12px; margin-left: 4px; }

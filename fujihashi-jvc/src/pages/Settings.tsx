@@ -6,7 +6,7 @@ import { receiptStartKey } from '../lib/receipts';
 import { SyncCard } from '../components/SyncCard';
 import { migrate, startFresh } from '../lib/defaults';
 import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
-import { receiptsCsv, download, expensesCsv, feesCsv, ledgerCsv, ledgerCsvCombined, transportCsv } from '../lib/csv';
+import { receiptsCsv, fareBalanceCsv, campsCsv, download, expensesCsv, feesCsv, ledgerCsv, ledgerCsvCombined, transportCsv } from '../lib/csv';
 import { feesToCash } from '../lib/fees';
 import { Check } from '../components/ui';
 import { sampleData } from '../lib/sample';
@@ -211,6 +211,8 @@ export function SettingsPage() {
             <button className="btn" onClick={() => download(`交通費_${today()}.csv`, transportCsv(d))}>交通費</button>
             <button className="btn" onClick={() => download(`経費_${today()}.csv`, expensesCsv(d))}>経費</button>
             <button className="btn" onClick={() => download(`レシート番号_${today()}.csv`, receiptsCsv(d))}>レシート番号</button>
+            <button className="btn" onClick={() => download(`交通費収支_${today()}.csv`, fareBalanceCsv(d))}>交通費の収支</button>
+            <button className="btn" onClick={() => download(`合宿_${today()}.csv`, campsCsv(d))}>合宿</button>
           </div>
         </Card>
 

@@ -1,3 +1,4 @@
+import { CampPage, Camps } from './pages/Camps';
 import { useCallback, useEffect, useState } from 'react';
 import type { AppData } from './lib/types';
 import { kvGet, listSaved, VAULT_KEY, type Session } from './lib/vault';
@@ -84,7 +85,7 @@ const TABS: [string, string, string][] = [
   ['/ledger', '📒', '出納帳'],
 ];
 
-const SECTION: Record<string, string> = { day: '/days', schedule: '/days', expense: '/expenses', households: '/fees' };
+const SECTION: Record<string, string> = { camps: '/days', camp: '/days', day: '/days', schedule: '/days', expense: '/expenses', households: '/fees' };
 
 function Shell() {
   const path = useHash();
@@ -100,6 +101,8 @@ function Shell() {
   else if (seg[1] === 'day' && seg[2]) page = <DayPage key={seg[2]} id={seg[2]} />;
   else if (p === '/expenses') page = <Expenses />;
   else if (seg[1] === 'expense' && seg[2]) page = <ExpenseEdit key={path} id={seg[2]} dayId={q.get('day') ?? undefined} actId={q.get('act') ?? undefined} />;
+  else if (p === '/camps') page = <Camps />;
+  else if (seg[1] === 'camp' && seg[2]) page = <CampPage key={seg[2]} id={seg[2]} />;
   else if (p === '/fees') page = <Fees />;
   else if (p === '/households') page = <Households />;
   else if (p === '/ledger') page = <Ledger />;
