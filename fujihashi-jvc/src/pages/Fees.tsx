@@ -4,7 +4,7 @@ import { Amt, Card, Check, Field, Modal, NumInput, TopBar, useRecordDate } from 
 import { boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
 import { voidTx } from '../lib/ledger';
 import { parseRoster } from '../lib/roster';
-import type { Household } from '../lib/types';
+import type { AppData, Household } from '../lib/types';
 import { addMonths, fmtDate, monthOf, today, uid, yen } from '../lib/util';
 
 export function Fees() {
@@ -247,6 +247,26 @@ export function Households() {
           )}
         </Card>
         <p className="muted">選手名は「姓 名」（例: 三浦 ゆい）で登録すると、LINEの配車表の「ゆい」「三浦母」と自動で照合できます。</p>
+        {d.households.length > 0 && (
+          <button
+            className="btn danger"
+            onClick={() => {
+              const side = d.side === 'girls' ? '女子' : '男子';
+              const keep = d.households.filter((h) => hasCollections(d, h.id));
+              const del = d.households.length - keep.length;
+              if (!del) return alert('月謝の集金記録がある家庭は削除できません（「在籍中」のチェックを外してください）');
+              const msg = `${side}の名簿 ${del}家庭を削除します。${keep.length ? `\n（月謝の集金記録がある ${keep.length}家庭は残します）` : ''}\n本当に削除する場合は「削除」と入力してください`;
+              if (prompt(msg) !== '削除') return;
+              update((x) => {
+                const ids = new Set(x.households.filter((h) => !hasCollections(x, h.id)).map((h) => h.id));
+                x.households = x.households.filter((h) => !ids.has(h.id));
+                x.bills = x.bills.filter((b) => !ids.has(b.householdId));
+              }, `${del}家庭を削除しました`);
+            }}
+          >
+            🗑 この名簿（{d.side === 'girls' ? '女子' : '男子'}）をすべて削除
+          </button>
+        )}
       </main>
       {bulk && (
         <Modal title="名簿の一括登録" onClose={() => setBulk(false)}>
@@ -278,6 +298,11 @@ export function Households() {
       {edit && (
         <HouseholdModal
           h={edit}
+          canDelete={d.households.some((h) => h.id === edit.id) && !hasCollections(d, edit.id)}
+          onDelete={() => {
+            if (!confirm(`「${edit.name}」を名簿から削除しますか？（作成済みの月謝袋も削除します）`)) return;
+            if (update((x) => { x.households = x.households.filter((h) => h.id !== edit.id); x.bills = x.bills.filter((b) => b.householdId !== edit.id); }, '削除しました')) setEdit(null);
+          }}
           onClose={() => setEdit(null)}
           onSave={(h) => {
             const ok = update((x) => {
@@ -293,7 +318,7 @@ export function Households() {
   );
 }
 
-function HouseholdModal(props: { h: Household; onClose: () => void; onSave: (h: Household) => void }) {
+function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: () => void; onClose: () => void; onSave: (h: Household) => void }) {
   const [h, setH] = useState(props.h);
   const set = (p: Partial<Household>) => setH({ ...h, ...p });
   const dirty = JSON.stringify(h) !== JSON.stringify(props.h);
@@ -334,6 +359,12 @@ function HouseholdModal(props: { h: Household; onClose: () => void; onSave: (h: 
       <button className="btn primary block" disabled={!h.name.trim()} onClick={() => props.onSave({ ...h, children: h.children.filter((c) => c.name.trim()) })}>
         保存
       </button>
+      {props.canDelete && (
+        <button className="btn danger block" onClick={props.onDelete}>
+          🗑 この家庭を削除
+        </button>
+      )}
+      {!props.canDelete && props.onDelete && props.h.name && <div className="muted" style={{ fontSize: 13 }}>月謝の集金記録があるため削除できません。やめた家庭は「在籍中」のチェックを外してください。</div>}
     </Modal>
   );
 }
@@ -394,4 +425,9 @@ function FeeTransferCard(props: { date: string }) {
       <div className="muted">{girls ? '預かった月謝は女子の現金残高に入金として記録されます（出納帳の科目「月謝預かり（男子から）」）。' : '女子の会計係が「預かった」を記録すると、ここに表示されます。'}</div>
     </Card>
   );
+}
+
+/** 月謝の集金記録がある家庭（削除すると記録が消えるため削除しない） */
+function hasCollections(d: AppData, householdId: string) {
+  return d.bills.some((b) => b.householdId === householdId && b.collections.length > 0);
 }
