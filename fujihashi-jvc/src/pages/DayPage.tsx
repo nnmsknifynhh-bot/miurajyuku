@@ -317,7 +317,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
               {a.usesHighway === null ? '⚠️ 高速利用が未確認のため集金額は未確定です' : a.usesHighway ? `選手 ${yen(s.fareHighwayPlayer)}・帯同保護者 ${yen(s.fareHighwayParent)}・運転手 ${yen(s.fareDriver)}` : s.fareNoHighway > 0 ? `高速なし: 集金 ${yen(s.fareNoHighway)}` : '高速なし: 集金はありません（運転手への支払いのみ）'}。
             </div>
           </div>
-          {a.usesHighway === true && <FareNotice text={fareNotice(s, day.date, a)} />}
+          {a.usesHighway === true && <FareNotice text={fareNotice(s, day.date, a, d.side ?? 'boys')} />}
           {a.cars.length > 0 && !noCollect && (
             <div className="grid2">
               <div className="card stat">

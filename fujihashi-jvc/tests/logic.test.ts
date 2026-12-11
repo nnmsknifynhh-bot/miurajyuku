@@ -701,3 +701,14 @@ describe('配車表の写真を文字認識でコピーした場合', () => {
     expectCars([...head, '青木 車', '森 車', '石川 車', '青木母', '森父', '石川父', '青木祖母', '森母', '石川母', 'コーチ', 'あおい', '野口父', '花子', '優奈', '野口母', '美咲', '陽菜', '真央', '彩花', '千尋', '美羽'].join('\n'));
   });
 });
+
+describe('男女別の会計係', () => {
+  it('集金お知らせは表示中の側の会計係あて', () => {
+    const d = sampleData();
+    const a = d.days[0].activities[0];
+    const s = { ...d.settings, recorderName: '中山', accountants: { boys: '中山', girls: '山本' } };
+    expect(fareNotice(s, '2026-10-25', a, 'girls')).toContain('を山本まで');
+    expect(fareNotice(s, '2026-10-25', a, 'boys')).toContain('を中山まで');
+    expect(fareNotice({ ...d.settings, recorderName: '中山' }, '2026-10-25', a, 'girls')).toContain('を会計係まで');
+  });
+});

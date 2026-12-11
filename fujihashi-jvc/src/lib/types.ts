@@ -12,6 +12,8 @@ export type DueRule = 'targetMonthEnd' | 'distributionMonthEnd';
 export interface Settings {
   teamName: string;
   recorderName: string;
+  /** 男子・女子それぞれの会計係の名前（共有。集金お知らせの宛先などに使う） */
+  accountants?: Partial<Record<Side, string>>;
   fiscalStartMonth: number;
   /** 交通費（高速利用あり） */
   fareHighwayPlayer: number;
