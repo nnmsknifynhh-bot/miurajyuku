@@ -29,7 +29,6 @@ export function Days() {
     <>
       <TopBar title="活動日（会計ページ）" />
       <main>
-        <a className="card row-link" href="#/camps" style={{ padding: 12 }}><span style={{ fontSize: 22 }}>⛺</span><span style={{ flex: 1 }}><b>合宿の会計</b><div className="muted" style={{ fontSize: 13 }}>合宿費の集金・支払い・余りと不足の計算</div></span><span>›</span></a>
         <a className="btn primary" href="#/schedule">
           📄 活動日を登録する
         </a>

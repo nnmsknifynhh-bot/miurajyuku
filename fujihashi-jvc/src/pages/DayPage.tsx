@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
-import { fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
 import { compact } from '../lib/carParser';
-import type { Activity, AppData, DayPage as Day, GasCalc, Role } from '../lib/types';
+import type { ActKind, Activity, AppData, DayPage as Day, GasCalc, Role } from '../lib/types';
+import { newCamp } from '../lib/camp';
+import { CampSections } from './Camps';
 import { fmtDate, uid, yen } from '../lib/util';
 
 type ActMut = (fn: (a: Activity, day: Day, all: AppData) => void, msg?: string) => boolean;
@@ -99,7 +101,7 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
   const exps = d.expenses.filter((e) => e.dayId === day.id && (e.activityId === act.id || (!e.activityId && single)));
   const people = new Set(act.duties.map((x) => compact(x.name)));
   const groups = prepGroups(d).filter((g) => g.dayId === day.id && (single || people.has(compact(g.person))));
-  const canDelete = !d.txs.some((t) => !t.voided && t.related?.activityId === act.id) && !act.duties.some((x) => x.handedTxId);
+  const canDelete = !d.txs.some((t) => !t.voided && (t.related?.activityId === act.id || (!!act.campId && t.related?.kind === 'camp' && t.related.id === act.campId))) && !act.duties.some((x) => x.handedTxId);
 
   return (
     <>
@@ -127,7 +129,7 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
           mut={(fn, msg) => mutDay((x, all) => fn(x.activities.find((y) => y.id === act.id)!, x, all), msg)}
           onDelete={() => {
             if (!confirm(`「${actLabel(act)}」を削除しますか？`)) return;
-            if (mutDay((x) => void (x.activities = x.activities.filter((y) => y.id !== act.id)), '削除しました')) go(single ? '/days' : `/day/${day.id}`);
+            if (mutDay((x, all) => { x.activities = x.activities.filter((y) => y.id !== act.id); if (act.campId) all.camps = (all.camps ?? []).filter((c) => c.id !== act.campId); }, '削除しました')) go(single ? '/days' : `/day/${day.id}`);
           }}
         />
 
@@ -214,6 +216,28 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
   const dup = duplicateIssues(a.cars);
   // 同じ日に活動が1つだけなら見出しに活動名を繰り返さない
   const suffix = day.activities.length > 1 ? `（${actLabel(a)}）` : '';
+  const kind = kindOf(a);
+  const setKind = (k: ActKind) => {
+    if (k === a.kind) return;
+    if (a.kind === 'camp' || (a.campId && k !== 'camp')) {
+      const has = a.campId && d.txs.some((t) => !t.voided && t.related?.kind === 'camp' && t.related.id === a.campId);
+      if (has) return alert('合宿費の集金や支払いが記録されているため、種類を変えられません（先に出納帳で取り消してください）');
+    }
+    mut((x, _day, all) => {
+      x.kind = k;
+      if (k === 'camp') {
+        if (!x.campId || !all.camps?.some((c) => c.id === x.campId)) {
+          const c = newCamp(x.name, day.date);
+          c.venue = x.venue;
+          all.camps = [...(all.camps ?? []), c];
+          x.campId = c.id;
+        }
+      } else if (x.campId) {
+        all.camps = (all.camps ?? []).filter((c) => c.id !== x.campId);
+        delete x.campId;
+      }
+    }, k === 'camp' ? '合宿にしました。下に合宿費の欄が出ます' : `種類を「${KIND_LABEL[k]}」にしました`);
+  };
   const add = () => {
     if (mut((x) => addDuty(x, newDuty, s.prepDefault), `${newDuty} を当番に登録しました`)) setNewDuty('');
   };
@@ -223,13 +247,25 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
       <Card title={`🏐 ${actLabel(a)}`} right={props.canDelete && <button className="btn small danger" onClick={props.onDelete}>削除</button>}>
         <div className="row compact-row">
           <Field label="活動名">
-            <input type="text" value={a.name} className={!a.name || a.name.includes('要確認') ? 'needs' : ''} onChange={(e) => mut((x) => void (x.name = e.target.value))} />
+            <input type="text" value={a.name} className={!a.name || a.name.includes('要確認') ? 'needs' : ''} onChange={(e) => mut((x, _day, all) => { x.name = e.target.value; const c = all.camps?.find((y) => y.id === x.campId); if (c) c.name = x.name; })} />
           </Field>
           <Field label="会場">
             <input type="text" value={a.venue} className={a.venue.includes('要確認') ? 'needs' : ''} onChange={(e) => mut((x) => void (x.venue = e.target.value))} />
           </Field>
         </div>
+        <div className="field" style={{ marginTop: 8 }}>
+          種類
+          <div className="kind-seg">
+            {(Object.keys(KIND_LABEL) as ActKind[]).map((k) => (
+              <button key={k} type="button" className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>
+                {KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+          {!a.kind && kind && <span className="muted" style={{ fontSize: 12 }}>活動名から「{KIND_LABEL[kind]}」と判断しています。違うときは選び直してください。</span>}
+        </div>
       </Card>
+      {a.kind === 'camp' && a.campId && <CampSections id={a.campId} date={props.date} embedded />}
 
       <Card title={`🙋 当番と準備金${suffix}`}>
         <ul className="list">
@@ -283,8 +319,8 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
           </button>
         </form>
         )}
-        {/* 手土産: 準備したかどうかだけを記録。練習（練習試合を除く）では表示しない */}
-        {!(/練習/.test(a.name) && !/試合/.test(a.name)) && (
+        {/* 手土産: 準備したかどうかだけを記録。練習・合宿では表示しない */}
+        {kind !== 'practice' && kind !== 'camp' && (
           <div className="duty-row" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--line)' }}>
             <span style={{ flex: 1 }}>🎁 手土産</span>
             {a.giftHanded || a.giftNone ? (

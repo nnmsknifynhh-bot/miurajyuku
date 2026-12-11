@@ -123,9 +123,15 @@ export interface DriverPay {
   payments: DriverPayment[];
 }
 
+/** 活動の種類 */
+export type ActKind = 'practice' | 'match' | 'expedition' | 'tournament' | 'camp';
+
 /** 活動（チーム別）。同じ日にA・Bチームが別の活動をする場合は活動を分ける */
 export interface Activity {
   id: ID;
+  kind?: ActKind; // 種類（未設定は活動名から推測して表示）
+  campId?: ID; // 合宿のとき、合宿の会計
+
   team: string; // 例: A / B（空欄 = 全体）
   name: string;
   venue: string;

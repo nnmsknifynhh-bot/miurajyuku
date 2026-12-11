@@ -1,4 +1,4 @@
-import type { Activity, AppData, Car, DayPage, DriverPayment, Rider, Role, Settings, Side } from './types';
+import type { ActKind, Activity, AppData, Car, DayPage, DriverPayment, Rider, Role, Settings, Side } from './types';
 import { addTx, AppError } from './ledger';
 import { classify, compact, matchPeople, type CarSplitResult, type RosterPerson } from './carParser';
 import type { ScheduleItem } from './scheduleParser';
@@ -440,4 +440,17 @@ export function fareBalance(d: AppData, act: Activity) {
   const unpaidDrivers = act.driverPay.payments.filter((p) => !p.txId).length;
   const done = stats.unpaid.length === 0 && stats.unknown.length === 0 && unpaidDrivers === 0 && (collected > 0 || paid > 0);
   return { collected, paid, diff: collected - paid, expectedIn: stats.expected, plannedPay, plannedDiff: plannedPay === null ? null : stats.expected - plannedPay, done };
+}
+
+export const KIND_LABEL: Record<ActKind, string> = { practice: '練習', match: '練習試合', expedition: '遠征', tournament: '大会', camp: '合宿' };
+/** 種類が未設定のときは活動名から推測（表示だけ。選ぶと保存） */
+export function kindOf(a: Activity): ActKind | undefined {
+  if (a.kind) return a.kind;
+  const n = a.name;
+  if (/合宿/.test(n)) return 'camp';
+  if (/練習試合/.test(n)) return 'match';
+  if (/大会|杯|カップ|マッチ|リーグ|交流戦/.test(n)) return 'tournament';
+  if (/遠征/.test(n)) return 'expedition';
+  if (/練習/.test(n)) return 'practice';
+  return undefined;
 }

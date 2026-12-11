@@ -61,10 +61,27 @@ function BalanceChip(props: { c: Camp; d: AppData }) {
   return <span className="chip info">進行中</span>;
 }
 
-/** 合宿の詳細 */
+/** 合宿の詳細（単独のページ。以前に作った合宿用） */
 export function CampPage(props: { id: string }) {
-  const { data: d, update } = useStore();
+  const { data: d } = useStore();
   const [date, , dateBar] = useRecordDate();
+  const c = d.camps?.find((x) => x.id === props.id);
+  if (!c) return <TopBar title="合宿が見つかりません" back="/days" />;
+  return (
+    <>
+      <TopBar title={c.name || '合宿'} back="/camps" />
+      <main>
+        {dateBar}
+        <CampSections id={c.id} date={date} />
+      </main>
+    </>
+  );
+}
+
+/** 合宿の会計（活動ページの中にも表示する）。embedded = 活動ページの中（名前・日付は活動のものを使う） */
+export function CampSections(props: { id: string; date: string; embedded?: boolean }) {
+  const { data: d, update } = useStore();
+  const date = props.date;
   const c = d.camps?.find((x) => x.id === props.id);
   const [showRoster, setShowRoster] = useState(false);
   const [pick, setPick] = useState<Record<string, boolean>>({});
@@ -72,7 +89,7 @@ export function CampPage(props: { id: string }) {
   const [cost, setCost] = useState({ item: '', payee: '', amount: undefined as number | undefined });
   const [split, setSplit] = useState<CampSplit>('person');
   const [round, setRound] = useState(10);
-  if (!c) return <TopBar title="合宿が見つかりません" back="/camps" />;
+  if (!c) return null;
 
   const mut = (fn: (x: Camp, all: AppData) => void, msg?: string) =>
     update((x) => {
@@ -119,23 +136,22 @@ export function CampPage(props: { id: string }) {
 
   return (
     <>
-      <TopBar title={c.name || '合宿'} back="/camps" />
-      <main>
-        {dateBar}
         {locked && (
           <div className="alert ok" style={{ display: 'block' }}>
             ✓ {fmtDate(c.closedAt)} に精算を締めました。<button className="btn small" style={{ marginLeft: 8 }} onClick={() => mut((x) => void delete x.closedAt, '締めを解除しました')}>締めを解除</button>
           </div>
         )}
 
-        <Card title="⛺ 合宿の内容">
+        <Card title={props.embedded ? '⛺ 合宿費' : '⛺ 合宿の内容'}>
           <div className="stack">
-            <Field label="合宿の名前"><input type="text" value={c.name} placeholder="例: 夏合宿" onChange={(e) => mut((x) => void (x.name = e.target.value))} /></Field>
-            <div className="grid2">
-              <Field label="開始日"><input type="date" value={c.startDate} onChange={(e) => e.target.value && mut((x) => void (x.startDate = e.target.value))} /></Field>
-              <Field label="終了日"><input type="date" value={c.endDate ?? ''} onChange={(e) => mut((x) => void (x.endDate = e.target.value || undefined))} /></Field>
-            </div>
-            <Field label="場所"><input type="text" value={c.venue ?? ''} onChange={(e) => mut((x) => void (x.venue = e.target.value))} /></Field>
+            {!props.embedded && (
+              <>
+                <Field label="合宿の名前"><input type="text" value={c.name} placeholder="例: 夏合宿" onChange={(e) => mut((x) => void (x.name = e.target.value))} /></Field>
+                <Field label="開始日"><input type="date" value={c.startDate} onChange={(e) => e.target.value && mut((x) => void (x.startDate = e.target.value))} /></Field>
+                <Field label="場所"><input type="text" value={c.venue ?? ''} onChange={(e) => mut((x) => void (x.venue = e.target.value))} /></Field>
+              </>
+            )}
+            <Field label="終了日（2日以上のとき）"><input type="date" value={c.endDate ?? ''} onChange={(e) => mut((x) => void (x.endDate = e.target.value || undefined))} /></Field>
             <div className="grid2">
               <Field label="合宿費：選手（円）">
                 <NumInput value={c.feePlayer ?? undefined} placeholder="要確認" onChange={(n) => mut((x) => void (x.feePlayer = Math.max(0, Math.round(n))))} onClear={() => mut((x) => void (x.feePlayer = null))} />
@@ -308,13 +324,14 @@ export function CampPage(props: { id: string }) {
           </div>
         </Card>
 
+        {!props.embedded && (
         <Card title="メモ">
           <textarea rows={3} value={c.notes ?? ''} onChange={(e) => mut((x) => void (x.notes = e.target.value))} />
           {!d.txs.some((t) => !t.voided && t.related?.kind === 'camp' && t.related.id === c.id) && (
             <button className="btn small danger" style={{ marginTop: 8 }} onClick={() => confirm('この合宿を削除しますか？') && (update((x) => void (x.camps = (x.camps ?? []).filter((y) => y.id !== c.id)), '削除しました'), go('/camps'))}>この合宿を削除</button>
           )}
         </Card>
-      </main>
+        )}
     </>
   );
 }
