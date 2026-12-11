@@ -33,6 +33,11 @@ export interface Settings {
   prepDefault: number | null;
   /** 月謝の初期値（null = 要確認） */
   monthlyFeeDefault: number | null;
+  /** 学年別の月謝（家庭の月謝 = 子どもごとの合計）。未設定は初期値 */
+  feeByGrade?: FeeByGrade;
+  /** 入部時に受け取るお金（1人あたり） */
+  entryFee?: number; // 入会金
+  insuranceFee?: number; // スポーツ保険
   /** 月謝の回収期限ルール（要確認のため選択式） */
   feeDueRule: DueRule;
   feeDueFixed?: boolean; // 月謝の期限ルールを前月末に直したか（移行用）
@@ -46,7 +51,19 @@ export interface Settings {
   receiptStart?: Record<string, number>;
 }
 
-export interface Child { id: ID; name: string; grade?: string }
+export interface FeeByGrade { g56: number; g34: number; g12: number; k: number } // 5・6年 / 3・4年 / 1・2年 / 年長
+export const FEE_BY_GRADE_DEFAULT: FeeByGrade = { g56: 5000, g34: 4000, g12: 3000, k: 0 };
+
+/** 入部時の受け取り（入会金・スポーツ保険） */
+export interface JoinPaid { date: string; amount: number; txId?: ID }
+export interface Child {
+  id: ID;
+  name: string;
+  grade?: string;
+  joinPending?: boolean; // 新しく入部した（入会金・保険の受け取り確認を出す）
+  entry?: JoinPaid; // 入会金
+  insurance?: JoinPaid; // スポーツ保険
+}
 
 /** 月謝は家庭単位 */
 export interface Household {
@@ -56,6 +73,7 @@ export interface Household {
   guardian: string; // 例: 三浦母
   children: Child[];
   monthlyFee: number | null; // null = 要確認
+  feeAuto?: boolean; // 月謝を学年から自動で計算する
   feeOtherSide?: boolean; // 月謝はもう一方（男子⇔女子）で払う（兄弟が両方にいる家庭）。この側では月謝袋を作らない
   active: boolean;
   note?: string;
@@ -210,9 +228,9 @@ export interface Camp {
   createdAt: string;
 }
 
-export type TxCategory = 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'camp' | 'opening' | 'other';
+export type TxCategory = 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'camp' | 'join' | 'opening' | 'other';
 
-export interface TxRelated { kind: 'fee' | 'day' | 'expense' | 'camp'; id: ID; subId?: ID; activityId?: ID }
+export interface TxRelated { kind: 'fee' | 'day' | 'expense' | 'camp' | 'join'; id: ID; subId?: ID; activityId?: ID }
 
 export interface TxRevision {
   at: string;

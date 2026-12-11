@@ -1,6 +1,6 @@
-import type { AppData, FeeBill } from './types';
+import { FEE_BY_GRADE_DEFAULT, type AppData, type Child, type FeeBill, type FeeByGrade, type Household, type JoinPaid, type Settings } from './types';
 import { addTx, AppError, voidTx } from './ledger';
-import { addMonths, monthEnd, today, uid } from './util';
+import { addMonths, monthEnd, normalizeText, today, uid } from './util';
 
 /** 回収期限（設定のルールによる。未確認のため選択式） */
 export function feeDueDate(d: AppData, month: string): string {
@@ -17,11 +17,12 @@ export function createBills(d: AppData, month: string, distributedOn?: string): 
   for (const h of d.households) {
     if (!h.active || h.feeOtherSide) continue;
     if (d.bills.some((b) => b.householdId === h.id && b.month === month)) continue;
-    if (h.monthlyFee === null) {
+    const fee = householdFee(d.settings, h);
+    if (fee === null) {
       missing.push(h.name);
       continue;
     }
-    d.bills.push({ id: uid('bill_'), householdId: h.id, month, amount: h.monthlyFee, distributedOn, dueDate: feeDueDate(d, month), collections: [] });
+    d.bills.push({ id: uid('bill_'), householdId: h.id, month, amount: fee, distributedOn, dueDate: feeDueDate(d, month), collections: [] });
     created++;
   }
   return { created, missing };
@@ -119,4 +120,73 @@ export function moveFeesOffLedger(d: AppData) {
     t.voided = { at, by: '自動', reason: '月謝は現金残高に含めない（女子の会計係にまとめて渡す）ため出納帳から外しました' };
   }
   d.settings.feesOffLedger = true;
+}
+
+// ---------- 学年別の月謝 ----------
+
+export const feeTable = (s: Settings): FeeByGrade => ({ ...FEE_BY_GRADE_DEFAULT, ...s.feeByGrade });
+
+/** 学年（例: 5年・小5・年長）から月謝。読めない学年は null */
+export function gradeFee(s: Settings, grade?: string): number | null {
+  const g = normalizeText(grade ?? '').replace(/\s/g, '');
+  if (!g) return null;
+  const t = feeTable(s);
+  if (/年長/.test(g)) return t.k;
+  const n = Number(g.match(/[1-6]/)?.[0]);
+  if (n >= 5) return t.g56;
+  if (n >= 3) return t.g34;
+  if (n >= 1) return t.g12;
+  return null;
+}
+
+/** 家庭の月謝を学年から計算（子どもごとの合計）。学年が読めない子がいれば null */
+export function autoFee(s: Settings, h: Household): { total: number | null; lines: { name: string; grade?: string; fee: number | null }[] } {
+  const lines = h.children.map((c) => ({ name: c.name, grade: c.grade, fee: gradeFee(s, c.grade) }));
+  const total = lines.length && lines.every((l) => l.fee !== null) ? lines.reduce((a, l) => a + (l.fee ?? 0), 0) : null;
+  return { total, lines };
+}
+
+/** 月謝袋に使う金額（自動計算の家庭は作成時の学年で計算） */
+export function householdFee(s: Settings, h: Household): number | null {
+  return h.feeAuto ? autoFee(s, h).total : h.monthlyFee;
+}
+
+// ---------- 入部時の入会金・スポーツ保険 ----------
+
+export type JoinKind = 'entry' | 'insurance';
+export const JOIN_LABEL: Record<JoinKind, string> = { entry: '入会金', insurance: 'スポーツ保険' };
+export const joinAmount = (s: Settings, k: JoinKind) => (k === 'entry' ? (s.entryFee ?? 2000) : (s.insuranceFee ?? 800));
+
+/** 入部時の受け取りがまだの子 */
+export function joinDue(d: AppData) {
+  const out: { h: Household; c: Child; kinds: JoinKind[] }[] = [];
+  for (const h of d.households)
+    for (const c of h.children) {
+      if (!c.joinPending) continue;
+      const kinds = (['entry', 'insurance'] as JoinKind[]).filter((k) => !c[k]);
+      if (kinds.length) out.push({ h, c, kinds });
+    }
+  return out;
+}
+
+/** 入会金・スポーツ保険の受け取り（月謝と同じく、現金に入れる設定の側だけ出納帳にも記録） */
+export function collectJoin(d: AppData, householdId: string, childId: string, kind: JoinKind, date = today()) {
+  const h = d.households.find((x) => x.id === householdId);
+  const c = h?.children.find((x) => x.id === childId);
+  if (!h || !c) throw new AppError('選手が見つかりません');
+  if (c[kind]) throw new AppError(`${JOIN_LABEL[kind]}はすでに受け取っています`);
+  const amount = joinAmount(d.settings, kind);
+  const rec: JoinPaid = { date, amount };
+  if (feesToCash(d) && amount > 0) {
+    rec.txId = addTx(d, { date, counterparty: h.guardian || h.name, amount, direction: 'in', category: 'join', description: `${JOIN_LABEL[kind]}（${c.name}）`, related: { kind: 'join', id: h.id, subId: `${c.id}:${kind}` }, sourceKey: `join:${c.id}:${kind}` }).id;
+  }
+  c[kind] = rec;
+}
+
+export function cancelJoin(d: AppData, householdId: string, childId: string, kind: JoinKind) {
+  const c = d.households.find((x) => x.id === householdId)?.children.find((x) => x.id === childId);
+  const rec = c?.[kind];
+  if (!c || !rec) return;
+  if (rec.txId && d.txs.some((t) => t.id === rec.txId && !t.voided)) voidTx(d, rec.txId, `${JOIN_LABEL[kind]}の受け取りを取り消し`);
+  delete c[kind];
 }

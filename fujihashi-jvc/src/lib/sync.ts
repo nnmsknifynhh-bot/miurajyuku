@@ -224,6 +224,12 @@ export function repairLinks(d: AppData) {
       for (const du of a.duties) du.handedTxId = fix(du.handedTxId);
     }
   for (const e of d.expenses) e.settleTxId = fix(e.settleTxId);
+  for (const h of d.households)
+    for (const c of h.children)
+      for (const k of ['entry', 'insurance'] as const) {
+        const r = c[k];
+        if (r?.txId) r.txId = fix(r.txId);
+      }
   // 有効な取引があるのに印が無いものを付け直す
   for (const t of d.txs) {
     if (t.voided || !t.related) continue;
@@ -231,6 +237,10 @@ export function repairLinks(d: AppData) {
     if (rel.kind === 'fee') {
       const b = d.bills.find((x) => x.id === rel.id);
       if (b && !b.collections.some((c) => c.txId === t.id)) b.collections.push({ id: `col_${t.id}`, date: t.date, amount: t.amount, txId: t.id });
+    } else if (rel.kind === 'join' && rel.subId) {
+      const [cid, kind] = rel.subId.split(':') as [string, 'entry' | 'insurance'];
+      const c = d.households.find((x) => x.id === rel.id)?.children.find((x) => x.id === cid);
+      if (c && (kind === 'entry' || kind === 'insurance') && !c[kind]) c[kind] = { date: t.date, amount: t.amount, txId: t.id };
     } else if (rel.kind === 'expense') {
       const e = d.expenses.find((x) => x.id === rel.id);
       if (e && !e.settleTxId && t.category === 'expense') e.settleTxId = t.id;

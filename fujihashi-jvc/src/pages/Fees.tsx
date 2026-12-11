@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Check, Field, Modal, NumInput, TopBar, useRecordDate } from '../components/ui';
-import { boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
+import { JOIN_LABEL, autoFee, cancelJoin, collectJoin, householdFee, joinAmount, joinDue, boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
 import { voidTx } from '../lib/ledger';
 import { parseRoster } from '../lib/roster';
 import type { AppData, Household } from '../lib/types';
@@ -56,6 +56,7 @@ export function Fees() {
             <div className="muted">回収期限 {fmtDate(feeDueDate(d, month))}</div>
           </div>
         </div>
+        <JoinCard date={date} />
         <FeeTransferCard date={date} />
         <Card title="月謝袋の作成">
           <div className="stack">
@@ -89,11 +90,11 @@ export function Fees() {
         {(() => {
           const missing = d.households.filter((h) => h.active && !h.feeOtherSide && !bills.some((b) => b.householdId === h.id));
           if (!missing.length) return null;
-          const noFee = missing.filter((h) => h.monthlyFee === null);
+          const noFee = missing.filter((h) => householdFee(d.settings, h) === null);
           return (
             <Card title={`⚠️ ${Number(month.slice(5))}月分の月謝袋がまだない家庭（${missing.length}）`}>
               <div className="stack">
-                <div className="muted">{missing.map((h) => `${h.name}${h.monthlyFee === null ? '（金額 要確認）' : ''}`).join('、')}</div>
+                <div className="muted">{missing.map((h) => `${h.name}${householdFee(d.settings, h) === null ? (h.feeAuto ? '（学年 要確認）' : '（金額 要確認）') : ''}`).join('、')}</div>
                 {noFee.length > 0 && (
                   <div className="alert warn">
                     金額が「要確認」の家庭は作成できません。<a href="#/households">名簿</a>で家庭を開き、月謝の金額を入れて「保存」を押してください。
@@ -216,8 +217,11 @@ export function Households() {
   const [edit, setEdit] = useState<Household | null>(null);
   const [bulk, setBulk] = useState(false);
   const [text, setText] = useState('');
-  const blank = (): Household => ({ id: uid('h_'), name: '', guardian: '', children: [{ id: uid('c_'), name: '' }], monthlyFee: d.settings.monthlyFeeDefault, active: true });
-  const preview = bulk ? parseRoster(text, d.settings.monthlyFeeDefault) : [];
+  const [bulkAuto, setBulkAuto] = useState(true);
+  const [bulkNew, setBulkNew] = useState(false);
+  const blank = (): Household => ({ id: uid('h_'), name: '', guardian: '', children: [{ id: uid('c_'), name: '', joinPending: true }], monthlyFee: null, feeAuto: true, active: true });
+  const preview = bulk ? parseRoster(text, d.settings.monthlyFeeDefault, { autoFee: bulkAuto, newMember: bulkNew }) : [];
+  const manual = d.households.filter((h) => !h.feeAuto && !h.feeOtherSide);
   return (
     <>
       <TopBar title={`名簿（${d.households.filter((h) => h.active).length}家庭）`} back="/fees" right={<button className="btn small primary" onClick={() => setEdit(blank())}>＋家庭</button>} />
@@ -225,6 +229,17 @@ export function Households() {
         <button className="btn" onClick={() => setBulk(true)}>
           📋 名簿を貼り付けて一括登録
         </button>
+        {manual.length > 0 && (
+          <button
+            className="btn"
+            onClick={() => {
+              if (!confirm(`${manual.length}家庭の月謝を、学年から自動で計算する設定にしますか？（5・6年 ${yen(feeTableOf(d).g56)}、3・4年 ${yen(feeTableOf(d).g34)}、1・2年 ${yen(feeTableOf(d).g12)}、年長 ${yen(feeTableOf(d).k)}。作成済みの月謝袋は変わりません）`)) return;
+              update((x) => x.households.forEach((h) => !h.feeOtherSide && (h.feeAuto = true)), '学年から月謝を計算する設定にしました');
+            }}
+          >
+            🧮 月謝を学年から自動で計算する（{manual.length}家庭）
+          </button>
+        )}
         <Card>
           {d.households.length === 0 ? (
             <div className="empty">名簿が未登録です</div>
@@ -240,7 +255,7 @@ export function Households() {
                       {h.guardian}・{h.children.map((c) => `${c.name}${c.grade ? `(${c.grade})` : ''}`).join('、')}
                     </div>
                   </div>
-                  {h.feeOtherSide ? <span className="chip info">月謝は{d.side === 'girls' ? '男子' : '女子'}側</span> : h.monthlyFee === null ? <span className="chip warn">月謝 要確認</span> : <span className="muted">{yen(h.monthlyFee)}/月</span>}
+                  {h.feeOtherSide ? <span className="chip info">月謝は{d.side === 'girls' ? '男子' : '女子'}側</span> : householdFee(d.settings, h) === null ? <span className="chip warn">{h.feeAuto ? '学年 要確認' : '月謝 要確認'}</span> : <span className="muted">{yen(householdFee(d.settings, h) ?? 0)}/月</span>}
                 </li>
               ))}
             </ul>
@@ -272,6 +287,8 @@ export function Households() {
         <Modal title="名簿の一括登録" onClose={() => setBulk(false)}>
           <div className="muted">1行に1人。「姓 名, 学年, 保護者名」の順（学年・保護者は省略可）。Excel やスプレッドシートからのコピーも可。姓が同じ子は同じ家庭にまとめます。</div>
           <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={'三浦 ゆい, 6年, 三浦母\n田中 はな, 6年, 田中母\n田中 こころ, 3年'} />
+          <Check checked={bulkAuto} onChange={setBulkAuto} label="月謝を学年から自動で計算する" />
+          <Check checked={bulkNew} onChange={setBulkNew} label="新しく入部した人として登録（入会金・スポーツ保険の受け取り確認を出す）" />
           {preview.length > 0 && (
             <div className="muted">
               {preview.length}家庭・{preview.reduce((a, h) => a + h.children.length, 0)}名: {preview.map((h) => `${h.name}(${h.children.length})`).join('、')}
@@ -288,7 +305,7 @@ export function Households() {
                 setBulk(false);
                 setText('');
               }
-              if (d.settings.monthlyFeeDefault === null) toast('月謝額は「要確認」です。家庭ごとに設定してください');
+              if (!bulkAuto && d.settings.monthlyFeeDefault === null) toast('月謝額は「要確認」です。家庭ごとに設定してください');
             }}
           >
             登録
@@ -322,7 +339,8 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
   const [h, setH] = useState(props.h);
   const set = (p: Partial<Household>) => setH({ ...h, ...p });
   const dirty = JSON.stringify(h) !== JSON.stringify(props.h);
-  const { side } = useStore();
+  const { side, data: dd } = useStore();
+  const auto = autoFee(dd.settings, h);
   const here = side === 'girls' ? '女子' : '男子';
   const other = side === 'girls' ? '男子' : '女子';
   const close = () => (!dirty || confirm('入力した内容が保存されていません。保存せずに閉じますか？')) && props.onClose();
@@ -347,7 +365,13 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
               </button>
             </div>
           ))}
-          <button className="btn small" onClick={() => set({ children: [...h.children, { id: uid('c_'), name: '' }] })}>
+          {h.children.map((c, i) => (
+            <label key={`j${c.id}`} className="check" style={{ fontSize: 13 }}>
+              <input type="checkbox" checked={!!c.joinPending} onChange={(e) => set({ children: h.children.map((x, j) => (j === i ? { ...x, joinPending: e.target.checked || undefined } : x)) })} />
+              <span>{c.name || `${i + 1}人目`}は新しく入部（入会金・スポーツ保険を受け取る）{c.entry && c.insurance ? ' ✓受取済' : ''}</span>
+            </label>
+          ))}
+          <button className="btn small" onClick={() => set({ children: [...h.children, { id: uid('c_'), name: '', joinPending: true }] })}>
             ＋ 選手（兄弟）
           </button>
         </div>
@@ -356,11 +380,23 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
       {h.feeOtherSide ? (
         <div className="muted" style={{ fontSize: 13 }}>この家庭は{here}側では月謝袋を作りません。{other}側の名簿で月謝の金額を入れてください。配車や合宿では、{here}の選手として使えます。</div>
       ) : (
-        <Field label="毎月の月謝（円・家庭単位）">
-          <div className={h.monthlyFee === null ? 'needs' : ''} style={{ borderRadius: 10 }}>
-            <NumInput value={h.monthlyFee ?? undefined} placeholder="要確認" onChange={(n) => set({ monthlyFee: n })} />
-          </div>
-        </Field>
+        <>
+          <Check checked={!!h.feeAuto} onChange={(b) => set({ feeAuto: b || undefined, monthlyFee: b ? h.monthlyFee : (auto.total ?? h.monthlyFee) })} label="月謝を学年から自動で計算する" />
+          {h.feeAuto ? (
+            <div className={auto.total === null ? 'alert warn' : 'alert info'} style={{ display: 'block' }}>
+              {auto.lines.map((l, i) => (
+                <div key={i}>{l.name || '（名前未入力）'}（{l.grade || '学年未入力'}）：{l.fee === null ? '学年を「5年」「年長」のように入れてください' : yen(l.fee)}</div>
+              ))}
+              <div><b>毎月の月謝 {auto.total === null ? '要確認' : yen(auto.total)}</b></div>
+            </div>
+          ) : (
+            <Field label="毎月の月謝（円・家庭単位）">
+              <div className={h.monthlyFee === null ? 'needs' : ''} style={{ borderRadius: 10 }}>
+                <NumInput value={h.monthlyFee ?? undefined} placeholder="要確認" onChange={(n) => set({ monthlyFee: n })} />
+              </div>
+            </Field>
+          )}
+        </>
       )}
       <Check checked={h.active} onChange={(b) => set({ active: b })} label="在籍中（月謝袋を作成する）" />
       {dirty && <div className="alert warn">まだ保存されていません。下の「保存」を押してください。</div>}
@@ -438,4 +474,40 @@ function FeeTransferCard(props: { date: string }) {
 /** 月謝の集金記録がある家庭（削除すると記録が消えるため削除しない） */
 function hasCollections(d: AppData, householdId: string) {
   return d.bills.some((b) => b.householdId === householdId && b.collections.length > 0);
+}
+
+const feeTableOf = (d: AppData) => ({ g56: 5000, g34: 4000, g12: 3000, k: 0, ...d.settings.feeByGrade });
+
+/** 入部時の入会金・スポーツ保険の受け取り確認 */
+function JoinCard(props: { date: string }) {
+  const { data: d, update } = useStore();
+  const due = joinDue(d);
+  const done = d.households.flatMap((h) => h.children.filter((c) => c.joinPending && c.entry && c.insurance).map((c) => ({ h, c })));
+  if (!due.length && !done.length) return null;
+  return (
+    <Card title={`🆕 入部時の受け取り${due.length ? `（未受取 ${due.length}人）` : ''}`}>
+      <ul className="list">
+        {due.map(({ h, c }) => (
+          <li key={c.id} style={{ display: 'block' }}>
+            <div className="title">{c.name} <span className="meta">{h.name}・{h.guardian}</span></div>
+            <div className="grid2" style={{ marginTop: 6 }}>
+            {(['entry', 'insurance'] as const).map((k) =>
+              c[k] ? (
+                <button key={k} className="chip ok" style={{ minHeight: 40, borderRadius: 10 }} onClick={() => confirm(`${c.name}さんの${JOIN_LABEL[k]}の受け取りを取り消しますか？`) && update((x) => cancelJoin(x, h.id, c.id, k), '取り消しました')}>
+                  ✓ {JOIN_LABEL[k]}
+                </button>
+              ) : (
+                <button key={k} className="btn small ok" onClick={() => update((x) => collectJoin(x, h.id, c.id, k, props.date), `${c.name}さん ${JOIN_LABEL[k]} ${yen(joinAmount(d.settings, k))} 受け取りました`)}>
+                  {JOIN_LABEL[k]} {yen(joinAmount(d.settings, k))}
+                </button>
+              ),
+            )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {done.length > 0 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>受け取り済み: {done.map(({ c }) => c.name).join('、')}</div>}
+      <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>名簿で「新しく入部」にチェックした選手が出ます。{feesToCash(d) ? '受け取ると現金残高に入ります。' : '月謝と同じく、受け取りのチェックだけです（現金残高には入りません）。'}</div>
+    </Card>
+  );
 }

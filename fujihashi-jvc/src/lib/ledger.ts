@@ -83,6 +83,11 @@ export function unlinkTx(d: AppData, id: string) {
       for (const du of a.duties) if (du.handedTxId === id) delete du.handedTxId;
     }
   for (const e of d.expenses) if (e.settleTxId === id) delete e.settleTxId;
+  for (const h of d.households)
+    for (const c of h.children) {
+      if (c.entry?.txId === id) delete c.entry;
+      if (c.insurance?.txId === id) delete c.insurance;
+    }
   d.prepSettlements = d.prepSettlements.filter((p) => p.txId !== id);
 }
 
@@ -115,6 +120,7 @@ export function editTx(
 export const CATEGORY_LABEL: Record<TxCategory, string> = {
   fee: '月謝',
   camp: '合宿',
+  join: '入会金・スポーツ保険',
   feeTransfer: '月謝預かり（男子から）',
   transport: '遠征交通費（集金）',
   driver: '運転手への交通費',

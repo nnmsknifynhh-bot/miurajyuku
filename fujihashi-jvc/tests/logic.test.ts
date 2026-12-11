@@ -803,3 +803,35 @@ describe('月謝はもう一方の側で払う家庭', () => {
     expect(d.bills.some((b) => b.month === '2031-01' && b.householdId === d.households[1].id)).toBe(true);
   });
 });
+
+import { autoFee, cancelJoin, collectJoin, gradeFee, householdFee, joinDue } from '../src/lib/fees';
+import { parseRoster as parseR } from '../src/lib/roster';
+describe('学年別の月謝と入部時の受け取り', () => {
+  it('学年から月謝（兄弟は合計）', () => {
+    const s = sampleData().settings;
+    expect(['6年', '小5', '4年生', '3', '2年', '1年', '年長', ''].map((g) => gradeFee(s, g))).toEqual([5000, 5000, 4000, 4000, 3000, 3000, 0, null]);
+    const h = parseR('戸谷 花子, 5年, 戸谷母・戸谷父\n戸谷 美羽, 年長', null, { autoFee: true, newMember: true })[0];
+    expect(h.feeAuto).toBe(true);
+    expect(autoFee(s, h).total).toBe(5000);
+    expect(householdFee(s, h)).toBe(5000);
+    expect(h.children.every((c) => c.joinPending)).toBe(true);
+  });
+  it('入会金・保険: 男子はチェックだけ、女子は現金に入る', () => {
+    const d = sampleData();
+    const h = parseR('森 陽菜, 3年, 森母', null, { autoFee: true, newMember: true })[0];
+    d.households.push(h);
+    const c = h.children[0];
+    expect(joinDue(d).map((x) => x.kinds)).toEqual([['entry', 'insurance']]);
+    const n = d.txs.length;
+    collectJoin({ ...d, side: 'boys' } as typeof d, h.id, c.id, 'entry', '2026-12-11');
+    expect(d.txs.length).toBe(n);
+    expect(c.entry?.amount).toBe(2000);
+    const g = { ...d, side: 'girls' } as typeof d;
+    collectJoin(g, h.id, c.id, 'insurance', '2026-12-11');
+    expect(g.txs.at(-1)?.amount).toBe(800);
+    expect(joinDue(d)).toEqual([]);
+    cancelJoin(g, h.id, c.id, 'insurance');
+    expect(c.insurance).toBeUndefined();
+    expect(g.txs.at(-1)?.voided).toBeTruthy();
+  });
+});

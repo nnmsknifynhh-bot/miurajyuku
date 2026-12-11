@@ -1,3 +1,4 @@
+import { JOIN_LABEL, joinDue } from '../lib/fees';
 import { useStore } from '../store';
 import { UrlGuard } from '../components/UrlGuard';
 import { SyncBadge } from '../components/SyncCard';
@@ -100,6 +101,11 @@ export function Home() {
             )}
           </Card>
 
+          {joinDue(d).length > 0 && (
+            <Card title={`🆕 入会金・スポーツ保険の未受取（${joinDue(d).length}人）`} right={<a href="#/fees" className="muted">月謝 ›</a>}>
+              <div className="muted">{joinDue(d).map(({ c, kinds }) => `${c.name}（${kinds.map((k) => JOIN_LABEL[k]).join('・')}）`).join('、')}</div>
+            </Card>
+          )}
           <Card title={`💴 月謝の未回収（${o.fees.length}件）`} right={<a href="#/fees" className="muted">月謝 ›</a>}>
             {o.fees.length === 0 ? (
               <div className="empty">未回収はありません</div>

@@ -7,7 +7,7 @@ import { SyncCard } from '../components/SyncCard';
 import { migrate, startFresh } from '../lib/defaults';
 import { archiveVault, listSaved, clearAll, IMG_PREFIX, kvKeys, exportImages, importImages, kvDel, kvGet, newSession, normPass, reencryptImages, seal, unsealAny, VAULT_KEY, VAULT_PREV_KEY, type Sealed } from '../lib/vault';
 import { receiptsCsv, fareBalanceCsv, campsCsv, download, expensesCsv, feesCsv, ledgerCsv, ledgerCsvCombined, transportCsv } from '../lib/csv';
-import { feesToCash } from '../lib/fees';
+import { feeTable, feesToCash } from '../lib/fees';
 import { Check } from '../components/ui';
 import { sampleData } from '../lib/sample';
 import { currentFiscal } from '../lib/ledger';
@@ -166,11 +166,22 @@ export function SettingsPage() {
                 <NumInput value={s.prepDefault ?? undefined} placeholder="要確認（毎回入力）" onChange={(n) => set((x) => void (x.prepDefault = n))} />
               </div>
             </Field>
-            <Field label="月謝の初期値（円・新しい家庭に使う）">
-              <div className={unsure(s.monthlyFeeDefault)} style={{ borderRadius: 10 }}>
-                <NumInput value={s.monthlyFeeDefault ?? undefined} placeholder="要確認" onChange={(n) => set((x) => void (x.monthlyFeeDefault = n))} />
-              </div>
-            </Field>
+            <div className="muted" style={{ fontSize: 13 }}>学年別の月謝（家庭の月謝は、子どもごとの合計で自動計算）</div>
+            <div className="grid2">
+              {([['g56', '5・6年'], ['g34', '3・4年'], ['g12', '1・2年'], ['k', '年長']] as const).map(([k, l]) => (
+                <Field key={k} label={`${l}（円）`}>
+                  <NumInput value={feeTable(s)[k]} onChange={(n) => set((x) => void (x.feeByGrade = { ...feeTable(x), [k]: Math.max(0, Math.round(n)) }))} />
+                </Field>
+              ))}
+            </div>
+            <div className="grid2">
+              <Field label="入会金（円・1人）">
+                <NumInput value={s.entryFee ?? 2000} onChange={(n) => set((x) => void (x.entryFee = Math.max(0, Math.round(n))))} />
+              </Field>
+              <Field label="スポーツ保険（円・1人）">
+                <NumInput value={s.insuranceFee ?? 800} onChange={(n) => set((x) => void (x.insuranceFee = Math.max(0, Math.round(n))))} />
+              </Field>
+            </div>
             <div>
               <Check
                 checked={feesToCash(d)}
