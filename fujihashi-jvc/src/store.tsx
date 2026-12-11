@@ -53,6 +53,10 @@ export function StoreProvider(props: { initial: AppData; session: Session; onLoc
   const [side, setSideState] = useState<Side>(loadSide);
   const sideRef = useRef(side);
   const data = useMemo(() => sideView(full, side), [full, side]);
+  // 画面全体の色を男女で切り替える（男子=青、女子=ピンク）
+  useEffect(() => {
+    document.documentElement.dataset.side = side;
+  }, [side]);
   const setSide = useCallback((s: Side) => {
     sideRef.current = s;
     saveSide(s);
