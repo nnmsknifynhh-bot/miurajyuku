@@ -790,3 +790,16 @@ describe('遠征ごとの交通費の収支', () => {
     expect(fb0.expectedIn).toBeGreaterThan(0);
   });
 });
+
+import { createBills as mkBills } from '../src/lib/fees';
+describe('月謝はもう一方の側で払う家庭', () => {
+  it('この側では月謝袋を作らない', () => {
+    const d = sampleData();
+    const h = d.households[0];
+    h.feeOtherSide = true;
+    d.bills = d.bills.filter((b) => b.month !== '2031-01');
+    mkBills(d, '2031-01');
+    expect(d.bills.some((b) => b.month === '2031-01' && b.householdId === h.id)).toBe(false);
+    expect(d.bills.some((b) => b.month === '2031-01' && b.householdId === d.households[1].id)).toBe(true);
+  });
+});

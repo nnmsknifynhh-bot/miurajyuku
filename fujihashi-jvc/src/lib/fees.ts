@@ -15,7 +15,7 @@ export function createBills(d: AppData, month: string, distributedOn?: string): 
   let created = 0;
   const missing: string[] = [];
   for (const h of d.households) {
-    if (!h.active) continue;
+    if (!h.active || h.feeOtherSide) continue;
     if (d.bills.some((b) => b.householdId === h.id && b.month === month)) continue;
     if (h.monthlyFee === null) {
       missing.push(h.name);

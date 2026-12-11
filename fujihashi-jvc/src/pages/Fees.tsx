@@ -87,7 +87,7 @@ export function Fees() {
           </div>
         </Card>
         {(() => {
-          const missing = d.households.filter((h) => h.active && !bills.some((b) => b.householdId === h.id));
+          const missing = d.households.filter((h) => h.active && !h.feeOtherSide && !bills.some((b) => b.householdId === h.id));
           if (!missing.length) return null;
           const noFee = missing.filter((h) => h.monthlyFee === null);
           return (
@@ -240,7 +240,7 @@ export function Households() {
                       {h.guardian}・{h.children.map((c) => `${c.name}${c.grade ? `(${c.grade})` : ''}`).join('、')}
                     </div>
                   </div>
-                  {h.monthlyFee === null ? <span className="chip warn">月謝 要確認</span> : <span className="muted">{yen(h.monthlyFee)}/月</span>}
+                  {h.feeOtherSide ? <span className="chip info">月謝は{d.side === 'girls' ? '男子' : '女子'}側</span> : h.monthlyFee === null ? <span className="chip warn">月謝 要確認</span> : <span className="muted">{yen(h.monthlyFee)}/月</span>}
                 </li>
               ))}
             </ul>
@@ -322,6 +322,9 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
   const [h, setH] = useState(props.h);
   const set = (p: Partial<Household>) => setH({ ...h, ...p });
   const dirty = JSON.stringify(h) !== JSON.stringify(props.h);
+  const { side } = useStore();
+  const here = side === 'girls' ? '女子' : '男子';
+  const other = side === 'girls' ? '男子' : '女子';
   const close = () => (!dirty || confirm('入力した内容が保存されていません。保存せずに閉じますか？')) && props.onClose();
   return (
     <Modal title={props.h.name ? '家庭の編集' : '家庭の追加'} onClose={close}>
@@ -349,11 +352,16 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
           </button>
         </div>
       </Card>
-      <Field label="毎月の月謝（円・家庭単位）">
-        <div className={h.monthlyFee === null ? 'needs' : ''} style={{ borderRadius: 10 }}>
-          <NumInput value={h.monthlyFee ?? undefined} placeholder="要確認" onChange={(n) => set({ monthlyFee: n })} />
-        </div>
-      </Field>
+      <Check checked={!!h.feeOtherSide} onChange={(b) => set({ feeOtherSide: b || undefined })} label={`月謝は${other}側で払う（${other}にも兄弟がいる家庭）`} />
+      {h.feeOtherSide ? (
+        <div className="muted" style={{ fontSize: 13 }}>この家庭は{here}側では月謝袋を作りません。{other}側の名簿で月謝の金額を入れてください。配車や合宿では、{here}の選手として使えます。</div>
+      ) : (
+        <Field label="毎月の月謝（円・家庭単位）">
+          <div className={h.monthlyFee === null ? 'needs' : ''} style={{ borderRadius: 10 }}>
+            <NumInput value={h.monthlyFee ?? undefined} placeholder="要確認" onChange={(n) => set({ monthlyFee: n })} />
+          </div>
+        </Field>
+      )}
       <Check checked={h.active} onChange={(b) => set({ active: b })} label="在籍中（月謝袋を作成する）" />
       {dirty && <div className="alert warn">まだ保存されていません。下の「保存」を押してください。</div>}
       <button className="btn primary block" disabled={!h.name.trim()} onClick={() => props.onSave({ ...h, children: h.children.filter((c) => c.name.trim()) })}>

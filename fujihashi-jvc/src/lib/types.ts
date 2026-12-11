@@ -56,6 +56,7 @@ export interface Household {
   guardian: string; // 例: 三浦母
   children: Child[];
   monthlyFee: number | null; // null = 要確認
+  feeOtherSide?: boolean; // 月謝はもう一方（男子⇔女子）で払う（兄弟が両方にいる家庭）。この側では月謝袋を作らない
   active: boolean;
   note?: string;
 }
