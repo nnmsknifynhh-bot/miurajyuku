@@ -58,7 +58,7 @@ export function Home() {
       />
       <main>
         <UrlGuard />
-        <section className="card hero">
+        <section className={`card hero${d.side === 'girls' ? ' girls' : ''}`}>
           <div className="label">現在の現金残高</div>
           <div className="big">{yen(balance(d))}</div>
           <div className="sub">

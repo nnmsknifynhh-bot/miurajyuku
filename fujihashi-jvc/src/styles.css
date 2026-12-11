@@ -165,3 +165,5 @@ label.field > * { min-width: 0; max-width: 100%; }
 /* 設定のCSVボタン: 2列に並べ、文字が縦に折り返されないように */
 .csv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .csv-grid .btn { width: 100%; white-space: normal; word-break: keep-all; line-height: 1.3; padding: 10px 6px; }
+/* 女子のときは残高の帯もピンクに */
+.hero.girls { background: linear-gradient(135deg, #c2336f, #e0609a); }
