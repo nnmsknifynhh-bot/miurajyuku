@@ -712,3 +712,15 @@ describe('男女別の会計係', () => {
     expect(fareNotice({ ...d.settings, recorderName: '中山' }, '2026-10-25', a, 'girls')).toContain('を会計係まで');
   });
 });
+
+import { recorderOf } from '../src/lib/ledger';
+describe('記録者は表示中の側の会計係', () => {
+  it('男子は男子の会計係、女子は女子の会計係', () => {
+    const d = sampleData();
+    d.settings.accountants = { boys: '中山', girls: '山本' };
+    expect(recorderOf({ ...d, side: 'boys' })).toBe('中山');
+    expect(recorderOf({ ...d, side: 'girls' })).toBe('山本');
+    d.settings.accountants = {};
+    expect(recorderOf({ ...d, side: 'girls' })).toBe(d.settings.recorderName);
+  });
+});

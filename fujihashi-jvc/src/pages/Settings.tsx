@@ -101,17 +101,13 @@ export function SettingsPage() {
             </Field>
             <div className="grid2">
               <Field label="男子の会計係">
-                <input type="text" value={s.accountants?.boys ?? ''} placeholder="例: 和田" onChange={(e) => set((x) => void (x.accountants = { ...x.accountants, boys: e.target.value }))} />
+                <input type="text" value={s.accountants?.boys ?? ''} onChange={(e) => set((x) => void (x.accountants = { ...x.accountants, boys: e.target.value }))} />
               </Field>
               <Field label="女子の会計係">
-                <input type="text" value={s.accountants?.girls ?? ''} placeholder="例: 山本" onChange={(e) => set((x) => void (x.accountants = { ...x.accountants, girls: e.target.value }))} />
+                <input type="text" value={s.accountants?.girls ?? ''} onChange={(e) => set((x) => void (x.accountants = { ...x.accountants, girls: e.target.value }))} />
               </Field>
             </div>
-            <div className="muted" style={{ fontSize: 13 }}>集金のお知らせ文の「〇〇まで」に使います（男子・女子それぞれ。全員に共有されます）。</div>
-            <Field label="この端末で入力する人（出納帳の記録者名）">
-              <input type="text" value={s.recorderName} onChange={(e) => set((x) => void (x.recorderName = e.target.value))} />
-            </Field>
-            <div className="muted" style={{ fontSize: 13 }}>この端末だけの設定です。出納帳の「記録者」に残ります。会計係それぞれのスマホでご自身の名前を入れてください。</div>
+            <div className="muted" style={{ fontSize: 13 }}>集金のお知らせ文の「〇〇まで」と、出納帳の「記録者」に使います（男子の画面で入力した記録は男子の会計係、女子の画面は女子の会計係の名前で残ります。全員に共有されます）。</div>
             <Field label="年度の開始月">
               <NumInput value={s.fiscalStartMonth} onChange={(n) => n >= 1 && n <= 12 && set((x) => void (x.fiscalStartMonth = n))} />
             </Field>

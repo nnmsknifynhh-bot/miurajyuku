@@ -49,7 +49,7 @@ export function addTx(d: AppData, n: NewTx): Tx {
     description: n.description,
     related: n.related,
     sourceKey: n.sourceKey,
-    recorder: d.settings.recorderName || '会計係',
+    recorder: recorderOf(d),
     createdAt: nowIso(),
     revisions: [],
   };
@@ -64,7 +64,7 @@ export function voidTx(d: AppData, id: string, reason: string) {
   if (t.voided) return;
   if (!reason.trim()) throw new AppError('取り消し理由を入力してください');
   assertOpen(d, t.date);
-  t.voided = { at: nowIso(), by: d.settings.recorderName || '会計係', reason };
+  t.voided = { at: nowIso(), by: recorderOf(d), reason };
   unlinkTx(d, id);
 }
 
@@ -105,7 +105,7 @@ export function editTx(
   }
   t.revisions.push({
     at: nowIso(),
-    by: d.settings.recorderName || '会計係',
+    by: recorderOf(d),
     reason,
     before: { date: t.date, counterparty: t.counterparty, amount: t.amount, direction: t.direction, description: t.description, category: t.category },
   });
@@ -150,3 +150,9 @@ export function currentFiscal(d: AppData) {
   return { fy, ...fiscalRange(fy, d.settings.fiscalStartMonth) };
 }
 
+
+/** 記録者名: 表示中の側（男子/女子）の会計係。未設定ならこの端末の名前 */
+export function recorderOf(d: AppData): string {
+  const side = d.side ?? 'boys';
+  return d.settings.accountants?.[side]?.trim() || d.settings.recorderName?.trim() || '会計係';
+}
