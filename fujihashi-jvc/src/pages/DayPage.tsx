@@ -529,7 +529,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                           <span className="row" style={{ gap: 4, flexWrap: 'nowrap', marginTop: 4, color: 'var(--text)' }}>
                             <b style={{ whiteSpace: 'nowrap' }}>レシート No.</b>
                             <span style={{ width: 70 }}>
-                              <NumInput value={p.parkingReceiptNo} disabled={!!p.txId} onChange={(n) => setP((y) => void (y.parkingReceiptNo = Math.max(1, Math.round(n))))} onClear={() => setP((y) => void delete y.parkingReceiptNo)} />
+                              <NumInput value={p.parkingReceiptNo} onChange={(n) => setP((y) => void (y.parkingReceiptNo = Math.max(1, Math.round(n))))} onClear={() => setP((y) => void delete y.parkingReceiptNo)} />
                             </span>
                           </span>
                         )}
