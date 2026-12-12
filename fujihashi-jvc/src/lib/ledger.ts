@@ -1,4 +1,4 @@
-import type { AppData, Tx, TxCategory, TxRelated } from './types';
+import type { AppData, ExpenseCategory, Tx, TxCategory, TxRelated } from './types';
 import { monthRange, nowIso, today, uid, monthOf, fiscalYearOf, fiscalRange } from './util';
 
 export class AppError extends Error {}
@@ -12,6 +12,7 @@ export interface NewTx {
   description: string;
   related?: TxRelated;
   sourceKey?: string;
+  item?: ExpenseCategory;
 }
 
 export function activeTxs(d: AppData): Tx[] {
@@ -49,6 +50,7 @@ export function addTx(d: AppData, n: NewTx): Tx {
     description: n.description,
     related: n.related,
     sourceKey: n.sourceKey,
+    ...(n.item ? { item: n.item } : {}),
     recorder: recorderOf(d),
     createdAt: nowIso(),
     revisions: [],
@@ -94,7 +96,7 @@ export function unlinkTx(d: AppData, id: string) {
 export function editTx(
   d: AppData,
   id: string,
-  patch: Partial<Pick<Tx, 'date' | 'counterparty' | 'amount' | 'description' | 'category'>>,
+  patch: Partial<Pick<Tx, 'date' | 'counterparty' | 'amount' | 'description' | 'category' | 'item'>>,
   reason: string,
 ) {
   const t = d.txs.find((x) => x.id === id);

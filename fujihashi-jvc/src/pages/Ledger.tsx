@@ -3,10 +3,11 @@ import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui';
 import { addTx, balance, CATEGORY_LABEL, currentFiscal, editTx, summarizeByCategory, summarizeByMonth, voidTx } from '../lib/ledger';
 import { receiptNosForTx } from '../lib/receipts';
+import { CATEGORY } from '../lib/expense';
 import { download, ledgerCsv, ledgerCsvCombined, toCsv } from '../lib/csv';
 import { itemizedCsv } from '../lib/itemized';
 import { SIDE_LABEL } from '../lib/types';
-import type { Tx, TxCategory } from '../lib/types';
+import type { ExpenseCategory, Tx, TxCategory } from '../lib/types';
 import { addMonths, fiscalRange, fmtDate, fmtMonth, monthOf, today, yen } from '../lib/util';
 
 type Range = 'month' | 'fy' | 'all';
@@ -205,7 +206,8 @@ const CATS: TxCategory[] = ['other', 'expense', 'fee', 'transport', 'driver', 'p
 
 function AddTxModal(props: { onClose: () => void }) {
   const { update } = useStore();
-  const [f, setF] = useState({ date: today(), direction: 'out' as 'in' | 'out', category: 'other' as TxCategory, counterparty: '', amount: 0, description: '' });
+  const [f, setF] = useState({ date: today(), direction: 'out' as 'in' | 'out', category: 'other' as TxCategory, item: 'other' as ExpenseCategory, counterparty: '', amount: 0, description: '' });
+  const showItem = f.direction === 'out' && (f.category === 'other' || f.category === 'expense');
   return (
     <Modal title="入出金を記帳" onClose={props.onClose}>
       <Seg value={f.direction} onChange={(v) => setF({ ...f, direction: v })} options={[['in', '入金'], ['out', '出金']]} />
@@ -223,6 +225,7 @@ function AddTxModal(props: { onClose: () => void }) {
           </select>
         </Field>
       </div>
+      {showItem && <ItemSelect value={f.item} onChange={(v) => setF({ ...f, item: v })} />}
       <Field label="相手">
         <input type="text" value={f.counterparty} onChange={(e) => setF({ ...f, counterparty: e.target.value })} placeholder="例: 〇〇スポーツ" />
       </Field>
@@ -236,7 +239,7 @@ function AddTxModal(props: { onClose: () => void }) {
       <button
         className="btn primary block"
         disabled={!f.counterparty.trim() || !(f.amount > 0)}
-        onClick={() => update((x) => void addTx(x, f), '記帳しました') && props.onClose()}
+        onClick={() => update((x) => void addTx(x, { ...f, item: showItem ? f.item : undefined }), '記帳しました') && props.onClose()}
       >
         記帳
       </button>
@@ -248,7 +251,8 @@ function TxModal(props: { tx: Tx; onClose: () => void }) {
   const { update } = useStore();
   const t = props.tx;
   const [edit, setEdit] = useState(false);
-  const [f, setF] = useState({ date: t.date, counterparty: t.counterparty, amount: t.amount, description: t.description, category: t.category });
+  const [f, setF] = useState({ date: t.date, counterparty: t.counterparty, amount: t.amount, description: t.description, category: t.category, item: t.item });
+  const showItem = !t.related && t.direction === 'out' && (f.category === 'other' || f.category === 'expense');
   const [reason, setReason] = useState('');
   return (
     <Modal title="取引の詳細" onClose={props.onClose}>
@@ -257,7 +261,7 @@ function TxModal(props: { tx: Tx; onClose: () => void }) {
           <table className="tbl">
             <tbody>
               <tr><td>日付</td><td>{t.date}</td></tr>
-              <tr><td>区分</td><td>{t.direction === 'in' ? '入金' : '出金'}・{CATEGORY_LABEL[t.category]}</td></tr>
+              <tr><td>区分</td><td>{t.direction === 'in' ? '入金' : '出金'}・{CATEGORY_LABEL[t.category]}{t.item ? `（${CATEGORY[t.item]}）` : ''}</td></tr>
               <tr><td>相手</td><td>{t.counterparty}</td></tr>
               <tr><td>金額</td><td><Amt v={t.amount} dir={t.direction} /></td></tr>
               <tr><td>内容</td><td>{t.description}</td></tr>
@@ -284,6 +288,7 @@ function TxModal(props: { tx: Tx; onClose: () => void }) {
               </select>
             </Field>
           )}
+          {showItem && <ItemSelect value={f.item ?? 'other'} onChange={(v) => setF({ ...f, item: v })} />}
           <Field label="修正理由（必須）"><input type="text" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <button className="btn primary" disabled={!reason.trim()} onClick={() => update((x) => editTx(x, t.id, f, reason), '修正しました（履歴に残ります）') && setEdit(false)}>
             修正を保存
@@ -317,5 +322,20 @@ function TxModal(props: { tx: Tx; onClose: () => void }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+/** 出金の項目（飲み物・弁当・備品・大会参加費・手土産・寸志・懇親会費・その他） */
+function ItemSelect(props: { value: ExpenseCategory; onChange: (v: ExpenseCategory) => void }) {
+  return (
+    <Field label="項目">
+      <select value={props.value} onChange={(e) => props.onChange(e.target.value as ExpenseCategory)}>
+        {(Object.keys(CATEGORY) as ExpenseCategory[]).map((k) => (
+          <option key={k} value={k}>
+            {CATEGORY[k]}
+          </option>
+        ))}
+      </select>
+    </Field>
   );
 }

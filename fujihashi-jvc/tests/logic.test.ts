@@ -895,3 +895,14 @@ describe('項目別CSV', () => {
     expect(csv.split(/\r?\n/).find((l) => l.startsWith('合計'))).toContain('11420');
   });
 });
+
+describe('手で記帳した出金の項目', () => {
+  it('寸志・懇親会費は項目別CSVで交際費の列に入る', () => {
+    const full = emptyData();
+    addTx(full, { date: '2026-12-06', counterparty: '指導者', amount: 3000, direction: 'out', category: 'other', description: '', item: 'sunshi' });
+    addTx(full, { date: '2026-12-07', counterparty: '店', amount: 5000, direction: 'out', category: 'other', description: '忘年会', item: 'party' });
+    const lines = itemizedCsv(full, ['boys'], '2026-12-01', '2026-12-31', toCsv).split(/\r?\n/);
+    expect(lines.find((l) => l.includes('寸志'))).toMatch(/^,12,6,,,,3000,/);
+    expect(lines.find((l) => l.includes('忘年会'))).toMatch(/^,12,7,,,,5000,/);
+  });
+});

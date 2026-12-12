@@ -250,6 +250,8 @@ export interface Tx {
   category: TxCategory;
   description: string;
   related?: TxRelated;
+  /** 手で記帳した出金の項目（飲み物・寸志・懇親会費など）。項目別CSVの列分けに使う */
+  item?: ExpenseCategory;
   sourceKey?: string;
   recorder: string;
   createdAt: string;

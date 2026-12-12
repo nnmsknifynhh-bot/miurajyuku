@@ -60,7 +60,7 @@ export function itemRows(v: AppData): ItemRow[] {
       push(t, e ? EXPENSE_COL[e.category] : 'other', e ? `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}${e.purchaser ? `（${e.purchaser}）` : ''}` : t.description);
       continue;
     }
-    push(t, 'other');
+    push(t, t.item ? EXPENSE_COL[t.item] : 'other', t.item && !t.description ? CATEGORY[t.item] : t.description);
   }
   // 精算済みの準備金で買ったもの（レシートの金額）
   for (const e of v.expenses) {
