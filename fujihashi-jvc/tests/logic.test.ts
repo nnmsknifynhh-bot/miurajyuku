@@ -848,3 +848,50 @@ describe('もう一方で払う家庭の在籍', () => {
     expect(mig(JSON.parse(JSON.stringify(m))).households[0].active).toBe(false);
   });
 });
+
+import { itemizedCsv } from '../src/lib/itemized';
+import { toCsv } from '../src/lib/csv';
+import { newDay } from '../src/lib/day';
+describe('項目別CSV', () => {
+  const build = () => {
+    const full = emptyData();
+    const add = (side: 'boys' | 'girls', n: Parameters<typeof addTx>[1]) => {
+      const t = addTx(full, n);
+      t.side = side;
+      return t;
+    };
+    add('girls', { date: '2026-10-31', counterparty: '前年度', amount: 10000, direction: 'in', category: 'opening', description: '繰越' });
+    add('boys', { date: '2026-10-31', counterparty: '前年度', amount: 5000, direction: 'in', category: 'opening', description: '繰越' });
+    const day = newDay('2026-11-08');
+    day.side = 'girls';
+    const act = newActivity('練習試合', '市民体育館');
+    day.activities.push(act);
+    full.days.push(day);
+    const rel = { kind: 'day' as const, id: day.id, activityId: act.id };
+    add('girls', { date: '2026-11-05', counterparty: '青木母', amount: 1000, direction: 'in', category: 'transport', description: '交通費', related: rel });
+    add('girls', { date: '2026-11-07', counterparty: '花子', amount: 1000, direction: 'in', category: 'transport', description: '交通費', related: rel });
+    add('girls', { date: '2026-11-09', counterparty: '森母', amount: 1500, direction: 'out', category: 'driver', description: '運転手交通費', related: rel });
+    const e = { id: 'e1', side: 'girls' as const, date: '2026-11-10', purchaser: '中村', items: '', category: 'gift' as const, amount: 1080, funding: 'direct' as const, receiptIds: [], receiptNo: 3, review: [], createdAt: '2026-11-10T00:00:00Z' };
+    full.expenses.push(e);
+    add('girls', { date: '2026-11-10', counterparty: '中村', amount: 1080, direction: 'out', category: 'expense', description: '手土産', related: { kind: 'expense', id: 'e1' } });
+    add('boys', { date: '2026-11-12', counterparty: '大会', amount: 3000, direction: 'out', category: 'other', description: '雑費' });
+    return full;
+  };
+  it('遠征交通費は差額1行（最後に集金した日）、手土産は交際費', () => {
+    const csv = itemizedCsv(build(), ['girls'], '2026-11-01', '2026-11-30', toCsv);
+    const lines = csv.split(/\r?\n/);
+    expect(lines[0]).toContain('令和8年度');
+    expect(lines[0]).toContain('11月分（女子）');
+    const fare = lines.find((l) => l.includes('遠征交通費'))!;
+    expect(fare.startsWith(',11,7,500,')).toBe(true); // 収入 500（2000-1500）、11/7
+    const gift = lines.find((l) => l.includes('手土産'))!;
+    expect(gift).toMatch(/^No\.3,11,10,,,,1080,/);
+    expect(lines.find((l) => l.startsWith('合計'))).toContain('9420');
+  });
+  it('男女まとめは「以下男子」で続け、残高は通し', () => {
+    const csv = itemizedCsv(build(), ['girls', 'boys'], '2026-11-01', '2026-11-30', toCsv);
+    expect(csv).toContain('以下男子');
+    expect(csv.split(/\r?\n/)[0]).toContain('15000');
+    expect(csv.split(/\r?\n/).find((l) => l.startsWith('合計'))).toContain('11420');
+  });
+});

@@ -4,7 +4,7 @@ import { compact } from './carParser';
 import { fmtDate, nowIso, today, uid } from './util';
 import { allDuties, dayTitle } from './day';
 
-export const CATEGORY: Record<ExpenseCategory, string> = { drink: '飲み物', bento: '弁当', equipment: '備品', entry: '大会参加費', other: 'その他' };
+export const CATEGORY: Record<ExpenseCategory, string> = { drink: '飲み物', bento: '弁当', equipment: '備品', entry: '大会参加費', gift: '手土産', sunshi: '寸志', party: '懇親会', other: 'その他' };
 
 export const FUNDING: Record<Funding, string> = { advance: '準備金から', self: '立て替え', direct: '会計から直接支払い' };
 

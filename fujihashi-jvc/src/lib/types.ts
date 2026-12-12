@@ -174,7 +174,7 @@ export interface DayPage {
   history: { at: string; text: string }[];
 }
 
-export type ExpenseCategory = 'drink' | 'bento' | 'equipment' | 'entry' | 'other'; // entry = 大会参加費
+export type ExpenseCategory = 'drink' | 'bento' | 'equipment' | 'entry' | 'gift' | 'sunshi' | 'party' | 'other'; // entry = 大会参加費、gift/sunshi/party = 交際費（手土産・寸志・懇親会）
 export type Funding = 'advance' | 'self' | 'direct'; // 事前渡し金から / 立て替え / 会計から直接支払った
 
 export interface Expense {

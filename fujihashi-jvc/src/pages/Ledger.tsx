@@ -3,7 +3,8 @@ import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui';
 import { addTx, balance, CATEGORY_LABEL, currentFiscal, editTx, summarizeByCategory, summarizeByMonth, voidTx } from '../lib/ledger';
 import { receiptNosForTx } from '../lib/receipts';
-import { download, ledgerCsv, ledgerCsvCombined } from '../lib/csv';
+import { download, ledgerCsv, ledgerCsvCombined, toCsv } from '../lib/csv';
+import { itemizedCsv } from '../lib/itemized';
 import { SIDE_LABEL } from '../lib/types';
 import type { Tx, TxCategory } from '../lib/types';
 import { addMonths, fiscalRange, fmtDate, fmtMonth, monthOf, today, yen } from '../lib/util';
@@ -100,6 +101,14 @@ export function Ledger() {
             </button>
             <button className="btn small" onClick={() => download(`出納帳_男女合算_${label}.csv`, ledgerCsvCombined(full, from, to))}>
               ⬇ 男女合算CSV
+            </button>
+          </div>
+          <div className="row" style={{ marginTop: 6 }}>
+            <button className="btn small" onClick={() => download(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.csv`, itemizedCsv(full, [d.side ?? 'boys'], from, to, toCsv))}>
+              ⬇ 項目別CSV（{SIDE_LABEL[d.side ?? 'boys']}）
+            </button>
+            <button className="btn small" onClick={() => download(`項目別_男女まとめ_${label}.csv`, itemizedCsv(full, ['girls', 'boys'], from, to, toCsv))}>
+              ⬇ 項目別CSV（男女まとめ）
             </button>
           </div>
         </Card>
