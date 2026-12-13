@@ -967,3 +967,18 @@ describe('現金チェックの組み合わせ', () => {
     expect(r.hints.some((h) => h.title.includes('2回'))).toBe(false);
   });
 });
+
+describe('準備金の精算の取り消し', () => {
+  it('返金の記録を取り消すと未精算に戻り、残高も戻る', () => {
+    const d = sampleData();
+    const g0 = prepGroups(d).find((g) => !g.settled && g.handed > 0)!;
+    const before = balance(d);
+    settlePrep(d, g0.dayId, g0.person);
+    const ps = d.prepSettlements.find((x) => x.dayId === g0.dayId)!;
+    expect(prepGroups(d).find((g) => g.dayId === g0.dayId && g.person === g0.person)!.settled).toBe(true);
+    if (ps.txId) voidTx(d, ps.txId, '押し間違い');
+    d.prepSettlements = d.prepSettlements.filter((x) => x !== ps);
+    expect(prepGroups(d).find((g) => g.dayId === g0.dayId && g.person === g0.person)!.settled).toBe(false);
+    expect(balance(d)).toBe(before);
+  });
+});

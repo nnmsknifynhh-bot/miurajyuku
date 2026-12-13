@@ -164,7 +164,20 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
                       </div>
                     </div>
                     {g.settled ? (
-                      <span className="chip ok">精算済</span>
+                      <button
+                        className="chip ok"
+                        title="押すと精算を取り消します"
+                        onClick={() => {
+                          const same = (x: { dayId: string; person: string }) => x.dayId === day.id && x.person.replace(/\s+/g, '') === g.person.replace(/\s+/g, '');
+                          if (confirm(`${g.person} さんの準備金の精算を取り消して「未精算」に戻しますか？\n出納帳には取り消しの記録が残ります。`))
+                            update((x) => {
+                              for (const ps of x.prepSettlements.filter(same)) if (ps.txId) voidTx(x, ps.txId, '準備金の精算の取り消し（押し間違い）');
+                              x.prepSettlements = x.prepSettlements.filter((ps) => !same(ps));
+                            }, `${g.person} さんの精算を取り消しました`);
+                        }}
+                      >
+                        精算済
+                      </button>
                     ) : (
                       <button
                         className="pay"
