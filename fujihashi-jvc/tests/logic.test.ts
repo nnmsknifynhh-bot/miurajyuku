@@ -931,3 +931,17 @@ describe('現金チェック', () => {
     expect(cashCheck(full, 10500, '2026-12-13').diff).toBe(0);
   });
 });
+
+describe('交通費の集金の取り消し', () => {
+  it('取り消すと未集金に戻り、もう一度集金できる', () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.some((c) => c.riders.some((r) => r.role === 'player'))))!;
+    const act = day.activities.find((a) => a.cars.length)!;
+    act.usesHighway = true;
+    const r = act.cars.flatMap((c) => c.riders).find((x) => x.role === 'player' && !x.txId)!;
+    const t = collectFare(d, day.id, act.id, r.id, day.date);
+    voidTx(d, t.id, '押し間違い');
+    expect(r.txId).toBeUndefined();
+    expect(() => collectFare(d, day.id, act.id, r.id, day.date)).not.toThrow();
+  });
+});

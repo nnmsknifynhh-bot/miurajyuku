@@ -401,7 +401,17 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                     </div>
                     )}
                     {noCollect ? null : r.txId ? (
-                      <span className="chip ok act" title={`集金済 ${fmtDate(d.txs.find((t) => t.id === r.txId)?.date)}`}>済</span>
+                      <button
+                        className="chip ok act"
+                        title={`集金済 ${fmtDate(d.txs.find((t) => t.id === r.txId)?.date)}（押すと取り消し）`}
+                        onClick={() => {
+                          const t = d.txs.find((x) => x.id === r.txId);
+                          if (confirm(`${r.name} の集金（${yen(t?.amount ?? 0)}）を取り消して「未集金」に戻しますか？\n出納帳には取り消しの記録が残ります。`))
+                            update((x) => voidTx(x, r.txId!, '集金の取り消し（押し間違い）'), `${r.name} の集金を取り消しました`);
+                        }}
+                      >
+                        済
+                      </button>
                     ) : fare === null ? (
                       <span className="chip warn act">確認</span>
                     ) : fare > 0 ? (
