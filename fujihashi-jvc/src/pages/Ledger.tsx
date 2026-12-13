@@ -423,12 +423,23 @@ function CashCheckView() {
           </Card>
           {r.diff !== 0 && (
             <>
-              <Card title="考えられる原因（上ほど可能性が高い）">
+              <Card title={`考えられる原因（${yen(Math.abs(r.diff))}になる組み合わせ・上ほど可能性が高い）`}>
                 <div className="stack">
                   {[...r.hints].sort((a, b) => ['exact', 'likely', 'maybe', 'tip'].indexOf(a.level) - ['exact', 'likely', 'maybe', 'tip'].indexOf(b.level)).map((h, i) => (
                     <div key={i} className={LEVEL[h.level].cls} style={{ flexDirection: 'column', gap: 2 }}>
                       <b>{LEVEL[h.level].icon} {h.title}</b>
                       {h.detail && <div style={{ fontSize: 13, marginTop: 2 }}>{h.detail}</div>}
+                      {h.parts?.map((pt, j) => (
+                        <div key={j} style={{ fontSize: 13, marginTop: 6, paddingLeft: 8, borderLeft: '3px solid currentColor' }}>
+                          <b>{yen(pt.amount)}</b>：{pt.why}
+                          {pt.labels.map((l, n) => (
+                            <div key={n}>
+                              ・<a href={l.link}>{l.text}</a>
+                            </div>
+                          ))}
+                          {pt.more > 0 && <div>・ほか {pt.more}件（同じ金額）</div>}
+                        </div>
+                      ))}
                       {h.link && <a href={h.link} style={{ fontSize: 13 }}>開く ›</a>}
                     </div>
                   ))}

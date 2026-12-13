@@ -920,7 +920,7 @@ describe('現金チェック', () => {
     const r = cashCheck(full, 8000, '2026-12-13');
     expect(r.diff).toBe(-2000);
     expect(r.hints[0].level).toBe('exact');
-    expect(r.hints[0].title).toContain('森');
+    expect(r.hints[0].parts![0].labels[0].text).toContain('森');
   });
   it('入金と出金を逆にした取引を見つける', () => {
     const full = emptyData();
@@ -943,5 +943,27 @@ describe('交通費の集金の取り消し', () => {
     voidTx(d, t.id, '押し間違い');
     expect(r.txId).toBeUndefined();
     expect(() => collectFare(d, day.id, act.id, r.id, day.date)).not.toThrow();
+  });
+});
+
+describe('現金チェックの組み合わせ', () => {
+  it('2,000円と713円の組み合わせで差額2,713円を見つける', () => {
+    const full = emptyData();
+    addTx(full, { date: '2026-12-01', counterparty: '前年度', amount: 20000, direction: 'in', category: 'opening', description: '繰越' });
+    addTx(full, { date: '2026-12-05', counterparty: '青木', amount: 2000, direction: 'in', category: 'other', description: '部費' });
+    addTx(full, { date: '2026-12-06', counterparty: '店', amount: 713, direction: 'in', category: 'other', description: '返金' });
+    addTx(full, { date: '2026-12-07', counterparty: '店', amount: 500, direction: 'in', category: 'other', description: '雑収入' });
+    const app = balance(full, '2026-12-13');
+    const r = cashCheck(full, app - 2713, '2026-12-13');
+    const h = r.hints.find((x) => x.parts && x.title.includes('713'))!;
+    expect(h.title).toBe('2,000円 ＋ 713円 ＝ 2,713円');
+    expect(h.parts!.map((p) => p.labels[0].text).join()).toContain('青木');
+  });
+  it('別の活動の同じ人の交通費は二重記録と言わない', () => {
+    const full = emptyData();
+    addTx(full, { date: '2026-12-09', counterparty: '森母', amount: 1000, direction: 'in', category: 'transport', description: '12/12 練習試合 交通費' });
+    addTx(full, { date: '2026-12-09', counterparty: '森母', amount: 1000, direction: 'in', category: 'transport', description: '12/13 カップ 交通費' });
+    const r = cashCheck(full, 0, '2026-12-13');
+    expect(r.hints.some((h) => h.title.includes('2回'))).toBe(false);
   });
 });

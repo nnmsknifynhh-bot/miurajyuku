@@ -10,7 +10,72 @@ import { fmtDate, today, yen } from './util';
 
 /** 記録し忘れの候補。dir = 現金がどちらに動いたはずか（in: 受け取った / out: 渡した） */
 export interface Candidate { dir: 'in' | 'out'; group: string; label: string; amount: number; link: string }
-export interface Hint { level: 'exact' | 'likely' | 'maybe' | 'tip'; title: string; detail?: string; link?: string }
+export interface Hint { level: 'exact' | 'likely' | 'maybe' | 'tip'; title: string; detail?: string; link?: string; parts?: ComboPart[] }
+
+export interface ComboPart { amount: number; why: string; labels: { text: string; link: string }[]; more: number }
+
+const comboWhy = (pending: boolean, diff: number) =>
+  pending
+    ? diff > 0
+      ? '受け取ったのに「受取・集金」を押していない'
+      : '渡したのに「支払う・渡した」を押していない'
+    : diff > 0
+      ? '出金を記録したのに、実際は渡していない'
+      : '入金を記録したのに、実際は受け取っていない（別の財布に入れた）';
+
+/** 差額 m になる組み合わせを、金額の種類ごとにまとめて探す */
+function combos(d: AppData, cands: Candidate[], txs: Tx[], diff: number): Hint[] {
+  const m = Math.abs(diff);
+  type El = { amount: number; pending: boolean; text: string; link: string };
+  const els: El[] = [
+    ...cands.map((c) => ({ amount: c.amount, pending: true, text: `${c.group}：${c.label}`, link: c.link })),
+    ...txs
+      .filter((x) => x.category !== 'opening' && (x.direction === 'in') === (diff < 0))
+      .map((x) => ({ amount: x.amount, pending: false, text: txLabel(x), link: '#/ledger' })),
+  ].filter((e) => e.amount > 0 && e.amount <= m);
+  // 金額＋種類ごとにまとめる（1,000円の交通費が何件もある場合など）
+  const byKey = new Map<string, El[]>();
+  for (const e of els) {
+    const k = `${e.amount}|${e.pending ? 1 : 0}`;
+    byKey.set(k, [...(byKey.get(k) ?? []), e]);
+  }
+  const keys = [...byKey.keys()].sort((a, b) => Number(b.split('|')[0]) - Number(a.split('|')[0]));
+  const amt = (k: string) => Number(k.split('|')[0]);
+  const cnt = (k: string) => byKey.get(k)!.length;
+  const found: string[][] = [];
+  const LIMIT = 400;
+  for (let i = 0; i < keys.length && found.length < LIMIT; i++) {
+    const a = amt(keys[i]);
+    if (a === m) found.push([keys[i]]);
+    for (let j = i; j < keys.length && found.length < LIMIT; j++) {
+      if (j === i && cnt(keys[i]) < 2) continue;
+      const ab = a + amt(keys[j]);
+      if (ab === m) found.push([keys[i], keys[j]]);
+      if (ab >= m) continue;
+      for (let k = j; k < keys.length; k++) {
+        const need = [keys[i], keys[j], keys[k]];
+        const ok = need.every((x) => need.filter((y) => y === x).length <= cnt(x));
+        if (ok && ab + amt(keys[k]) === m) found.push(need);
+      }
+    }
+  }
+  // 件数が少ないほど・候補が絞れているほど・端数のある金額を含むほど上に
+  const score = (c: string[]) => c.length * 100 + c.reduce((s2, k) => s2 + Math.min(cnt(k), 20), 0) - (c.some((k) => amt(k) % 100 !== 0) ? 30 : 0);
+  found.sort((x, y) => score(x) - score(y));
+  return found.slice(0, 8).map((c) => {
+    const uniq = [...new Set(c)];
+    const parts: ComboPart[] = uniq.map((k) => {
+      const list = byKey.get(k)!;
+      const times = c.filter((x) => x === k).length;
+      return { amount: amt(k) * times, why: `${times > 1 ? `${yen(amt(k))}×${times}件 ` : ''}${comboWhy(list[0].pending, diff)}`, labels: list.slice(0, 3).map((e) => ({ text: e.text, link: e.link })), more: Math.max(0, list.length - 3) };
+    });
+    return {
+      level: c.length === 1 ? 'exact' : 'likely',
+      title: c.length === 1 ? `${yen(m)}（差額とぴったり同じ金額）` : c.map((k) => yen(amt(k))).join(' ＋ ') + ` ＝ ${yen(m)}`,
+      parts,
+    } as Hint;
+  });
+}
 
 export const DENOMS = [10000, 5000, 2000, 1000, 500, 100, 50, 10, 5, 1] as const;
 
@@ -83,23 +148,13 @@ export function cashCheck(d: AppData, actual: number, t = today()) {
   const dir: 'in' | 'out' = diff > 0 ? 'in' : 'out';
   const cands = pendingCandidates(d, t).filter((c) => c.dir === dir);
   const txs = activeTxs(d).filter((x) => x.date <= t);
-  const verb = dir === 'in' ? '受け取ったのに「受取・集金」を押していない' : '渡したのに「支払う・渡した」を押していない';
 
-  // 1. 記録し忘れが1件でぴったり
-  for (const c of cands) if (c.amount === m) hints.push({ level: 'exact', title: `${c.group}：${c.label} ${yen(c.amount)}`, detail: `差額とぴったり同じ金額です。${verb}可能性があります。`, link: c.link });
-  // 2. 2件の合計でぴったり
-  if (!hints.length && cands.length <= 150) {
-    const pairs: Hint[] = [];
-    for (let i = 0; i < cands.length && pairs.length < 3; i++)
-      for (let j = i + 1; j < cands.length && pairs.length < 3; j++)
-        if (cands[i].amount + cands[j].amount === m)
-          pairs.push({ level: 'likely', title: `${cands[i].label} ＋ ${cands[j].label}`, detail: `${cands[i].group} ${yen(cands[i].amount)} ＋ ${cands[j].group} ${yen(cands[j].amount)} ＝ 差額と同じです。${verb}可能性があります。`, link: cands[i].link });
-    hints.push(...pairs);
-  }
+  // 1. 差額になる組み合わせ（1〜3件）。「記録し忘れ」と「記録したのに実際は動いていないお金」の両方から探す
+  hints.push(...combos(d, cands, txs, diff));
   // 3. 記録した取引のミス
   const seen = new Map<string, Tx>();
   for (const x of txs) {
-    const k = `${x.date}|${x.direction}|${x.amount}|${x.counterparty}`;
+    const k = `${x.date}|${x.direction}|${x.amount}|${x.counterparty}|${x.description}|${x.related?.id ?? ''}|${x.related?.subId ?? ''}`;
     const prev = seen.get(k);
     // 同じ出金が2回 → アプリの残高が少なくなる（現金が多く見える）。同じ入金が2回 → 現金が足りなく見える
     if (prev && ((x.direction === 'out') === (diff > 0)))
@@ -108,10 +163,8 @@ export function cashCheck(d: AppData, actual: number, t = today()) {
   }
   for (const x of txs) {
     // 実際には受け取っていない入金 / 実際には払っていない出金
-    if (x.amount === m && ((x.direction === 'in') === (diff < 0)))
-      hints.push({ level: 'likely', title: txLabel(x), detail: diff < 0 ? 'この入金を記録したのに、実際はまだ受け取っていない（または別の財布に入れた）可能性があります。' : 'この出金を記録したのに、実際はまだ渡していない可能性があります。', link: '#/ledger' });
-    // 入金と出金を逆に記録 → 差は金額の2倍
-    if (x.amount * 2 === m && ((x.direction === 'in') === (diff < 0)))
+    // 入金と出金を逆に記録 → 差は金額の2倍（各画面のボタンで記録したものは向きを間違えないので、手で記帳したものだけ）
+    if (!x.related && !x.sourceKey && x.amount * 2 === m && ((x.direction === 'in') === (diff < 0)))
       hints.push({ level: 'likely', title: `入金と出金が逆かも：${txLabel(x)}`, detail: `金額の2倍（${yen(m)}）がずれています。${x.direction === 'in' ? '出金' : '入金'}のはずではありませんか？`, link: '#/ledger' });
     // 金額の打ち間違い（数字の入れ替え、0の数）
     const wrong = [...swaps(x.amount), x.amount * 10, Math.round(x.amount / 10)].filter((w) => w !== x.amount && Math.abs(w - x.amount) === m);
