@@ -357,8 +357,12 @@ function CashCheckView() {
   const [counting, setCounting] = useState(false);
   const [cnt, setCnt] = useState<Record<number, number>>({});
   const counted = DENOMS.reduce((a, k) => a + k * (cnt[k] ?? 0), 0);
+  const [known, setKnown] = useState<number | undefined>(undefined);
   const value = counting ? counted : actual;
-  const r = value === undefined ? null : cashCheck(d, value);
+  const raw = value === undefined ? null : cashCheck(d, value);
+  // 原因が分かっている分を差し引いて、残りの差額で原因をさがす
+  const k = raw && known && known > 0 && known <= Math.abs(raw.diff) ? known : 0;
+  const r = raw && k ? cashCheck(d, value! - Math.sign(raw.diff) * k) : raw;
   return (
     <>
       <Card title="手元の現金を入れる">
@@ -391,14 +395,26 @@ function CashCheckView() {
               <tbody>
                 <tr><td>アプリの残高（今日まで）</td><td className="amt">{yen(r.app)}</td></tr>
                 <tr><td>手元の現金</td><td className="amt">{yen(value!)}</td></tr>
+                {k > 0 && raw && (
+                  <>
+                    <tr><td>差額</td><td className="amt">{yen(Math.abs(raw.diff))} {raw.diff > 0 ? '多い' : '足りない'}</td></tr>
+                    <tr><td>原因が分かっている分</td><td className="amt">− {yen(k)}</td></tr>
+                  </>
+                )}
                 <tr>
-                  <th>差額</th>
+                  <th>{k > 0 ? '残りの差額' : '差額'}</th>
                   <th className="amt">{r.diff === 0 ? '0円' : `${yen(Math.abs(r.diff))} ${r.diff > 0 ? '多い' : '足りない'}`}</th>
                 </tr>
               </tbody>
             </table>
+            {raw && raw.diff !== 0 && (
+              <Field label="原因が分かっている金額（まだアプリを直していない分）">
+                <NumInput value={known} placeholder="例: 6000" onChange={setKnown} onClear={() => setKnown(undefined)} />
+              </Field>
+            )}
+            {known !== undefined && known > 0 && raw && known > Math.abs(raw.diff) && <div className="alert warn" style={{ marginTop: 8 }}>分かっている金額が差額より大きいです。差額以下の金額を入れてください。</div>}
             {r.diff === 0 ? (
-              <div className="alert ok" style={{ marginTop: 8 }}>✅ ぴったり合っています。</div>
+              <div className="alert ok" style={{ marginTop: 8 }}>✅ {k > 0 ? '分かっている分を除くと、ぴったり合っています。' : 'ぴったり合っています。'}</div>
             ) : (
               <p className="muted" style={{ marginTop: 8 }}>
                 {r.diff > 0 ? '手元の現金がアプリより多いです。受け取ったお金の記録し忘れや、出金の二重記録が考えられます。' : '手元の現金がアプリより少ないです。渡したお金の記録し忘れや、まだ受け取っていない入金の記録が考えられます。'}
