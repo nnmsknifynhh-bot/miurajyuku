@@ -6,6 +6,7 @@ import { receiptNosForTx } from '../lib/receipts';
 import { CATEGORY } from '../lib/expense';
 import { download, ledgerCsv, ledgerCsvCombined, toCsv } from '../lib/csv';
 import { itemizedCsv } from '../lib/itemized';
+import { cashCheck, DENOMS, type Hint } from '../lib/cashCheck';
 import { SIDE_LABEL } from '../lib/types';
 import type { ExpenseCategory, Tx, TxCategory } from '../lib/types';
 import { addMonths, fiscalRange, fmtDate, fmtMonth, monthOf, today, yen } from '../lib/util';
@@ -14,7 +15,7 @@ type Range = 'month' | 'fy' | 'all';
 
 export function Ledger() {
   const { data: d, full } = useStore();
-  const [view, setView] = useState<'list' | 'sum'>('list');
+  const [view, setView] = useState<'list' | 'sum' | 'check'>('list');
   const [range, setRange] = useState<Range>('month');
   const [month, setMonth] = useState(monthOf(today()));
   const fiscal = currentFiscal(d);
@@ -113,8 +114,10 @@ export function Ledger() {
             </button>
           </div>
         </Card>
-        <Seg value={view} onChange={setView} options={[['list', '明細'], ['sum', '内訳']]} />
-        {view === 'list' ? (
+        <Seg value={view} onChange={setView} options={[['list', '明細'], ['sum', '内訳'], ['check', '現金チェック']]} />
+        {view === 'check' ? (
+          <CashCheckView />
+        ) : view === 'list' ? (
           <Card>
             <label className="check" style={{ fontSize: 13 }}>
               <input type="checkbox" checked={showVoid} onChange={(e) => setShowVoid(e.target.checked)} /> 取り消した取引も表示
@@ -337,5 +340,111 @@ function ItemSelect(props: { value: ExpenseCategory; onChange: (v: ExpenseCatego
         ))}
       </select>
     </Field>
+  );
+}
+
+const LEVEL: Record<Hint['level'], { icon: string; cls: string }> = {
+  exact: { icon: '🎯', cls: 'alert warn' },
+  likely: { icon: '🔍', cls: 'alert warn' },
+  maybe: { icon: '🤔', cls: 'alert info' },
+  tip: { icon: '💡', cls: 'alert info' },
+};
+
+/** 手元の現金とアプリの残高を比べ、合わない原因の候補を出す */
+function CashCheckView() {
+  const { data: d } = useStore();
+  const [actual, setActual] = useState<number | undefined>(undefined);
+  const [counting, setCounting] = useState(false);
+  const [cnt, setCnt] = useState<Record<number, number>>({});
+  const counted = DENOMS.reduce((a, k) => a + k * (cnt[k] ?? 0), 0);
+  const value = counting ? counted : actual;
+  const r = value === undefined ? null : cashCheck(d, value);
+  return (
+    <>
+      <Card title="手元の現金を入れる">
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <Field label="手元の現金（円）">
+            {counting ? <div style={{ fontSize: 22, fontWeight: 700 }}>{yen(counted)}</div> : <NumInput value={actual} placeholder="例: 46132" onChange={setActual} onClear={() => setActual(undefined)} />}
+          </Field>
+          <button className="btn small" onClick={() => setCounting(!counting)}>
+            {counting ? '金額で入れる' : '🪙 お札・小銭を数えて入れる'}
+          </button>
+        </div>
+        {counting && (
+          <div className="grid2" style={{ marginTop: 8 }}>
+            {DENOMS.map((k) => (
+              <label key={k} className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+                <span style={{ width: 56, textAlign: 'right', whiteSpace: 'nowrap' }}>{k === 10000 ? '1万' : k.toLocaleString()}円</span>
+                <span style={{ width: 70 }}>
+                  <NumInput value={cnt[k]} placeholder="0" onChange={(n) => setCnt({ ...cnt, [k]: Math.max(0, Math.round(n)) })} onClear={() => setCnt({ ...cnt, [k]: 0 })} />
+                </span>
+                <span className="muted">枚</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </Card>
+      {r && (
+        <>
+          <Card>
+            <table className="sum-table">
+              <tbody>
+                <tr><td>アプリの残高（今日まで）</td><td className="amt">{yen(r.app)}</td></tr>
+                <tr><td>手元の現金</td><td className="amt">{yen(value!)}</td></tr>
+                <tr>
+                  <th>差額</th>
+                  <th className="amt">{r.diff === 0 ? '0円' : `${yen(Math.abs(r.diff))} ${r.diff > 0 ? '多い' : '足りない'}`}</th>
+                </tr>
+              </tbody>
+            </table>
+            {r.diff === 0 ? (
+              <div className="alert ok" style={{ marginTop: 8 }}>✅ ぴったり合っています。</div>
+            ) : (
+              <p className="muted" style={{ marginTop: 8 }}>
+                {r.diff > 0 ? '手元の現金がアプリより多いです。受け取ったお金の記録し忘れや、出金の二重記録が考えられます。' : '手元の現金がアプリより少ないです。渡したお金の記録し忘れや、まだ受け取っていない入金の記録が考えられます。'}
+              </p>
+            )}
+          </Card>
+          {r.diff !== 0 && (
+            <>
+              <Card title="考えられる原因（上ほど可能性が高い）">
+                <div className="stack">
+                  {[...r.hints].sort((a, b) => ['exact', 'likely', 'maybe', 'tip'].indexOf(a.level) - ['exact', 'likely', 'maybe', 'tip'].indexOf(b.level)).map((h, i) => (
+                    <div key={i} className={LEVEL[h.level].cls} style={{ flexDirection: 'column', gap: 2 }}>
+                      <b>{LEVEL[h.level].icon} {h.title}</b>
+                      {h.detail && <div style={{ fontSize: 13, marginTop: 2 }}>{h.detail}</div>}
+                      {h.link && <a href={h.link} style={{ fontSize: 13 }}>開く ›</a>}
+                    </div>
+                  ))}
+                </div>
+              </Card>
+              {r.groups.length > 0 && (
+                <Card title={r.diff > 0 ? 'まだ「受取」になっていないもの' : 'まだ「支払った・渡した」になっていないもの'}>
+                  <p className="muted">実際はもう{r.diff > 0 ? '受け取っている' : '渡している'}ものがないか、上から確かめてください。</p>
+                  {r.groups.map((g) => (
+                    <details key={g.group} style={{ marginTop: 6 }}>
+                      <summary>
+                        <b>{g.group}</b>（{g.items.length}件・{yen(g.total)}）
+                      </summary>
+                      <ul className="list">
+                        {g.items.map((c, i) => (
+                          <li key={i}>
+                            <a href={c.link} className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
+                              <span>{c.label}</span>
+                              <b style={{ whiteSpace: 'nowrap' }}>{yen(c.amount)}</b>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ))}
+                </Card>
+              )}
+              <p className="muted">原因が分かったら、それぞれの画面で記録を直してください。どうしても分からないときは、出納帳の「＋記帳」で科目「その他」・内容「現金過不足」として記録すると残高を合わせられます（理由は記録に残ります）。</p>
+            </>
+          )}
+        </>
+      )}
+    </>
   );
 }

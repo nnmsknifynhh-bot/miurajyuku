@@ -906,3 +906,28 @@ describe('手で記帳した出金の項目', () => {
     expect(lines.find((l) => l.includes('忘年会'))).toMatch(/^,12,7,,,,5000,/);
   });
 });
+
+import { cashCheck } from '../src/lib/cashCheck';
+describe('現金チェック', () => {
+  it('当番準備金を渡し忘れた分がぴったりの候補に出る', () => {
+    const full = emptyData();
+    addTx(full, { date: '2026-12-01', counterparty: '前年度', amount: 10000, direction: 'in', category: 'opening', description: '繰越' });
+    const day = newDay('2026-12-06');
+    const act = newActivity('練習試合', '体育館');
+    addDuty(act, '森', 2000);
+    day.activities.push(act);
+    full.days.push(day);
+    const r = cashCheck(full, 8000, '2026-12-13');
+    expect(r.diff).toBe(-2000);
+    expect(r.hints[0].level).toBe('exact');
+    expect(r.hints[0].title).toContain('森');
+  });
+  it('入金と出金を逆にした取引を見つける', () => {
+    const full = emptyData();
+    addTx(full, { date: '2026-12-01', counterparty: '前年度', amount: 10000, direction: 'in', category: 'opening', description: '繰越' });
+    addTx(full, { date: '2026-12-05', counterparty: '店', amount: 500, direction: 'in', category: 'other', description: '備品' });
+    const r = cashCheck(full, 9500, '2026-12-13');
+    expect(r.hints.some((h) => h.title.includes('逆'))).toBe(true);
+    expect(cashCheck(full, 10500, '2026-12-13').diff).toBe(0);
+  });
+});
