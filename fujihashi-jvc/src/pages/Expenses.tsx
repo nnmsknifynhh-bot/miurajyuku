@@ -4,7 +4,7 @@ import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } fr
 import { ReceiptImg } from '../components/Receipt';
 import { FUNDING, CATEGORY, settleSelfPaid } from '../lib/expense';
 import { actLabel, allDuties, dayTitle } from '../lib/day';
-import { voidTx } from '../lib/ledger';
+import { editTx, voidTx } from '../lib/ledger';
 import type { Expense, ExpenseCategory, Funding } from '../lib/types';
 import { diffDays, fiscalYearOf, fmtDate, nowIso, today, uid, yen } from '../lib/util';
 import { nextReceiptNo, receiptEntries, receiptProblems } from '../lib/receipts';
@@ -89,7 +89,9 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
   const total = e.amount + extra.reduce((a, l) => a + (l.amount || 0), 0);
   const [date, , dateBar] = useRecordDate();
   const set = (p: Partial<Expense>) => setE({ ...e, ...p });
-  const locked = !!e.settleTxId;
+  // 支払い済みでも内容と金額は直せる（出納帳の出金も一緒に直す）。支払い元だけは変えられない
+  const settled = !!e.settleTxId;
+  const locked = false;
   // 購入日に近い活動日を上に
   const days = [...d.days].sort((a, b) => Math.abs(diffDays(a.date, e.date)) - Math.abs(diffDays(b.date, e.date))).slice(0, 30);
 
@@ -103,14 +105,29 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
     const ok = update((x) => {
       const i = x.expenses.findIndex((y) => y.id === e.id);
       if (i >= 0) {
-        if (x.expenses[i].settleTxId) throw new Error('精算済みの経費は変更できません（出納帳で取り消してから）');
+        const tid = x.expenses[i].settleTxId;
         x.expenses[i] = e;
+        // 支払い済みなら出納帳の出金も同じ内容に直す（修正履歴が残る）
+        const t = tid ? x.txs.find((y) => y.id === tid && !y.voided) : undefined;
+        if (t && (t.amount !== e.amount || t.counterparty !== e.purchaser || (e.funding === 'direct' && t.date !== e.date))) {
+          editTx(
+            x,
+            t.id,
+            {
+              amount: e.amount,
+              counterparty: e.purchaser,
+              ...(e.funding === 'direct' ? { date: e.date } : {}),
+              description: `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}（${e.date} ${e.funding === 'direct' ? '会計から直接支払い' : '購入・立て替え'}）`,
+            },
+            '経費の画面で修正',
+          );
+        }
         // 同じレシートを分けた明細は番号をそろえる
         if (e.receiptGroup) for (const y of x.expenses) if (y.receiptGroup === e.receiptGroup && !y.settleTxId) y.receiptNo = e.receiptNo;
       } else x.expenses.push({ ...e, receiptGroup: group }, ...lines);
       // 会計から直接支払った経費は、保存と同時に出金を記録（購入日の日付で）
-      if (e.funding === 'direct') for (const id of [e.id, ...lines.map((l) => l.id)]) settleSelfPaid(x, id, e.date);
-    }, e.funding === 'direct' ? `保存し、出納帳に出金 ${yen(total)} を記録しました` : lines.length ? `${lines.length + 1}件に分けて保存しました（合計 ${yen(total)}）` : '保存しました');
+      if (e.funding === 'direct') for (const id of [e.id, ...lines.map((l) => l.id)]) if (!x.expenses.find((y) => y.id === id)?.settleTxId) settleSelfPaid(x, id, e.date);
+    }, settled ? (existing && existing.amount !== e.amount ? `保存し、出納帳の出金も ${yen(e.amount)} に直しました` : '保存しました') : e.funding === 'direct' ? `保存し、出納帳に出金 ${yen(total)} を記録しました` : lines.length ? `${lines.length + 1}件に分けて保存しました（合計 ${yen(total)}）` : '保存しました');
     if (ok) history.back();
   };
 
@@ -213,7 +230,7 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
             )}
             <div>
               <div className="muted" style={{ marginBottom: 4 }}>支払い元</div>
-              <Seg<Funding> value={e.funding} onChange={(v) => !locked && set({ funding: v })} options={[['advance', '準備金から'], ['self', '立て替え'], ['direct', '会計から直接']]} />
+              <Seg<Funding> value={e.funding} onChange={(v) => !settled && set({ funding: v })} options={[['advance', '準備金から'], ['self', '立て替え'], ['direct', '会計から直接']]} />
               <div className="muted" style={{ marginTop: 4 }}>
                 {e.funding === 'advance'
                   ? '当番に事前に渡した準備金で買った（活動ページの差額精算でまとめて精算）'
