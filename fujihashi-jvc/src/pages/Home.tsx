@@ -1,11 +1,12 @@
 import { JOIN_LABEL, joinDue } from '../lib/fees';
 import { useStore } from '../store';
+import { loadHand } from '../lib/hand';
 import { UrlGuard } from '../components/UrlGuard';
 import { SyncBadge } from '../components/SyncCard';
 import { Amt, Card, TopBar } from '../components/ui';
 import { activeTxs, balance, CATEGORY_LABEL } from '../lib/ledger';
 import { outstanding } from '../lib/fees';
-import { actLabel, driverBase, fareStats, parkingDue } from '../lib/day';
+import { actLabel, driverFare, fareStats, parkingDue } from '../lib/day';
 import { prepGroups } from '../lib/expense';
 import { dayLabel } from '../lib/holidays';
 import { fmtDate, monthOf, today, yen } from '../lib/util';
@@ -22,7 +23,7 @@ export function useOutstanding() {
   const driversDue = acts.flatMap(({ day, act }) =>
     act.driverPay.payments.flatMap((p) => {
       if (!p.txId) {
-        const fare = p.amountOverride ?? driverBase(act);
+        const fare = driverFare(act, p);
         return [{ day, act, p, amount: fare === null ? null : fare + (p.parkingYen ?? 0) }];
       }
       const due = parkingDue(p);
@@ -38,6 +39,7 @@ export function useOutstanding() {
 export function Home() {
   const { data: d } = useStore();
   const o = useOutstanding();
+  const hand = loadHand(d.side ?? 'boys');
   const month = monthOf(o.t);
   const days = d.days.filter((x) => monthOf(x.date) === month).sort((a, b) => a.date.localeCompare(b.date));
   const hh = (id: string) => d.households.find((h) => h.id === id);
@@ -66,6 +68,12 @@ export function Home() {
             交通費の未集金 {yen(sum(o.fares.map((f) => f.unpaid.reduce((a, u) => a + u.fare, 0))))} ／ 未払い{' '}
             {yen(sum(o.driversDue.map((x) => x.amount ?? 0)) + sum(o.preps.map((x) => x.du.amount ?? 0)) + sum(o.selfExp.map((e) => e.amount)))}（残高には含みません）
           </div>
+          {hand && (
+            <div className="sub" style={{ marginTop: 4 }}>
+              手元の現金 {yen(hand.amount)}（{new Date(hand.at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })}入力）
+              {hand.amount === balance(d, today()) ? ' ✓ 一致' : ` → 差額 ${yen(Math.abs(hand.amount - balance(d, today())))} ${hand.amount > balance(d, today()) ? '多い' : '足りない'}`}
+            </div>
+          )}
         </section>
 
         <div className="wide2">

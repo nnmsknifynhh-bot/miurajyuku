@@ -136,6 +136,15 @@ export function driverBase(act: Activity): number | null {
   return (p.gasYen ?? 0) + tollYen(act);
 }
 
+/** その運転手に払う交通費（個別金額 → 高速代だけ個別 → 基準車両と同額 の順） */
+export function driverFare(act: Activity, p: DriverPayment): number | null {
+  if (p.amountOverride !== undefined) return p.amountOverride;
+  const base = driverBase(act);
+  if (base === null) return null;
+  if (p.tollOverride !== undefined && act.usesHighway !== false) return base - tollYen(act) + p.tollOverride;
+  return base;
+}
+
 /** 高速代（高速利用「なし」の活動では欄に数字が残っていても0円） */
 export function tollYen(act: Activity): number {
   return act.usesHighway === false ? 0 : (act.driverPay.tollRoundTripYen ?? 0);
@@ -154,7 +163,7 @@ export function payDriver(d: AppData, dayId: string, actId: string, paymentId: s
   const p = act.driverPay.payments.find((x) => x.id === paymentId);
   if (!p) throw new AppError('支払い先が見つかりません');
   if (p.txId) throw new AppError('すでに支払い済みです');
-  const fare = p.amountOverride ?? driverBase(act);
+  const fare = driverFare(act, p);
   if (fare === null) throw new AppError('基準車両のガソリン代・高速代を確定してください');
   const parking = p.parkingYen ?? 0;
   const tx = addTx(d, {
@@ -427,12 +436,11 @@ export function fareBalance(d: AppData, act: Activity) {
   const collected = txs.filter((t) => t.category === 'transport' && t.direction === 'in').reduce((a, t) => a + t.amount, 0);
   const paid = txs.filter((t) => t.category === 'driver' && t.direction === 'out').reduce((a, t) => a + t.amount, 0);
   const stats = fareStats(d.settings, act);
-  const base = driverBase(act);
   let plannedPay: number | null = 0;
   for (const p of act.driverPay.payments) {
     if (p.txId) plannedPay! += d.txs.find((t) => t.id === p.txId)?.amount ?? 0;
     else {
-      const f = p.amountOverride ?? base;
+      const f = driverFare(act, p);
       if (f === null) plannedPay = null;
       else if (plannedPay !== null) plannedPay += f + (p.parkingYen ?? 0);
     }

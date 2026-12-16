@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
-import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, driverFare, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -516,7 +516,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
             <ul className="list">
               <li className="muted" style={{ borderTop: 0 }}>P代（駐車代）は運転手ごとに入力し、交通費と一緒に支払います。支払後に直すときは、出納帳でその支払いを取り消してから入力し直してください。</li>
               {a.driverPay.payments.map((p) => {
-                const fare = p.amountOverride ?? base;
+                const fare = driverFare(a, p);
                 const parking = p.parkingYen ?? 0;
                 const total = fare === null ? null : fare + parking;
                 const paidTx = d.txs.find((t) => t.id === p.txId);
@@ -527,8 +527,17 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                     <div>
                       <div className="title">{p.driverName}</div>
                       <div className="meta">
-                        {p.amountOverride !== undefined ? '交通費（個別）' : '交通費は基準車両と同額'}・<b>{fare === null ? '未確定' : yen(fare)}</b>
+                        {p.amountOverride !== undefined ? '交通費（個別）' : p.tollOverride !== undefined && a.usesHighway !== false ? `交通費（高速代だけ個別 ${yen(p.tollOverride)}）` : '交通費は基準車両と同額'}・<b>{fare === null ? '未確定' : yen(fare)}</b>
                       </div>
+                      {a.usesHighway !== false && p.amountOverride === undefined && (
+                        <label className="row" style={{ flexWrap: 'nowrap', gap: 6, marginTop: 4, fontSize: 13 }}>
+                          <span style={{ whiteSpace: 'nowrap' }}>🛣 高速代（軽自動車など違うとき）</span>
+                          <span style={{ width: 90 }}>
+                            <NumInput value={p.tollOverride} placeholder={String(tollYen(a))} disabled={!!p.txId} onChange={(n) => setP((y) => void (y.tollOverride = Math.max(0, Math.round(n))))} onClear={() => setP((y) => void delete y.tollOverride)} />
+                          </span>
+                          <span>円</span>
+                        </label>
+                      )}
                     </div>
                     <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end', gap: 10 }}>
                       <label className="field" style={{ flex: '1 1 0', minWidth: 0 }}>

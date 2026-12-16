@@ -982,3 +982,16 @@ describe('準備金の精算の取り消し', () => {
     expect(balance(d)).toBe(before);
   });
 });
+
+import { driverFare } from '../src/lib/day';
+describe('軽自動車など高速代だけ違う運転手', () => {
+  it('高速代を個別に入れるとその運転手だけ金額が変わる', () => {
+    const act = newActivity('遠征', '');
+    act.usesHighway = true;
+    act.driverPay = { confirmed: true, gasYen: 770, tollRoundTripYen: 3000, payments: [{ id: 'p1', driverName: '森母' }, { id: 'p2', driverName: '青木母', tollOverride: 2400 }] };
+    expect(driverFare(act, act.driverPay.payments[0])).toBe(3770);
+    expect(driverFare(act, act.driverPay.payments[1])).toBe(3170);
+    act.usesHighway = false;
+    expect(driverFare(act, act.driverPay.payments[1])).toBe(770);
+  });
+});

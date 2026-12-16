@@ -123,6 +123,7 @@ export interface DriverPayment {
   id: ID;
   driverName: string;
   amountOverride?: number; // 交通費の個別金額（空欄なら基準車両と同額）
+  tollOverride?: number; // 高速代の個別金額（軽自動車など。空欄なら基準車両と同じ高速代）
   parkingYen?: number; // その運転手が払った駐車代（運転手ごとに報告）
   parkingIncluded?: number; // 交通費と一緒に支払った駐車代
   txId?: ID; // 交通費（＋駐車代）の支払い

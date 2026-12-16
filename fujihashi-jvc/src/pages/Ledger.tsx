@@ -6,6 +6,7 @@ import { receiptNosForTx } from '../lib/receipts';
 import { CATEGORY } from '../lib/expense';
 import { download, ledgerCsv, ledgerCsvCombined, toCsv } from '../lib/csv';
 import { itemizedCsv } from '../lib/itemized';
+import { loadHand, saveHand } from '../lib/hand';
 import { cashCheck, DENOMS, type Hint } from '../lib/cashCheck';
 import { SIDE_LABEL } from '../lib/types';
 import type { ExpenseCategory, Tx, TxCategory } from '../lib/types';
@@ -37,9 +38,14 @@ export function Ledger() {
     .filter((t) => t.date >= from && t.date <= to && (showVoid || !t.voided))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const active = txs.filter((t) => !t.voided);
-  const inSum = active.filter((t) => t.direction === 'in').reduce((a, t) => a + t.amount, 0);
-  const outSum = active.filter((t) => t.direction === 'out').reduce((a, t) => a + t.amount, 0);
-  const opening = range === 'all' ? 0 : balance(d, prevDay(from));
+  // 科目「繰越」の取引は入金に入れず、前期繰越にまとめる（CSVと同じ）
+  const carry = active.filter((t) => t.category === 'opening').reduce((a, t) => a + (t.direction === 'in' ? t.amount : -t.amount), 0);
+  const flows = active.filter((t) => t.category !== 'opening');
+  const inSum = flows.filter((t) => t.direction === 'in').reduce((a, t) => a + t.amount, 0);
+  const outSum = flows.filter((t) => t.direction === 'out').reduce((a, t) => a + t.amount, 0);
+  const opening = (range === 'all' ? 0 : balance(d, prevDay(from))) + carry;
+  const hand = loadHand(d.side ?? 'boys');
+  const nowBal = balance(d, today());
 
   return (
     <>
@@ -95,6 +101,20 @@ export function Ledger() {
                 <th>{range === 'all' ? '残高' : '期末残高'}</th>
                 <th>{yen(opening + inSum - outSum)}</th>
               </tr>
+              {hand && (
+                <tr>
+                  <td>
+                    手元の現金
+                    <div className="muted" style={{ fontSize: 11 }}>{new Date(hand.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} に入力</div>
+                  </td>
+                  <td>
+                    <b>{yen(hand.amount)}</b>
+                    <div style={{ fontSize: 12, color: hand.amount === nowBal ? 'var(--ok)' : 'var(--bad)' }}>
+                      {hand.amount === nowBal ? '✓ 今の残高と一致' : `今の残高より ${yen(Math.abs(hand.amount - nowBal))} ${hand.amount > nowBal ? '多い' : '少ない'}`}
+                    </div>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
           <div className="row" style={{ marginTop: 8 }}>
@@ -353,9 +373,19 @@ const LEVEL: Record<Hint['level'], { icon: string; cls: string }> = {
 /** 手元の現金とアプリの残高を比べ、合わない原因の候補を出す */
 function CashCheckView() {
   const { data: d } = useStore();
-  const [actual, setActual] = useState<number | undefined>(undefined);
-  const [counting, setCounting] = useState(false);
-  const [cnt, setCnt] = useState<Record<number, number>>({});
+  const side = d.side ?? 'boys';
+  const saved = loadHand(side);
+  const [actual, setActualRaw] = useState<number | undefined>(saved && !saved.counts ? saved.amount : undefined);
+  const [counting, setCounting] = useState(!!saved?.counts);
+  const [cnt, setCntRaw] = useState<Record<number, number>>(saved?.counts ?? {});
+  const setActual = (n: number | undefined) => {
+    setActualRaw(n);
+    saveHand(side, n === undefined ? null : { amount: n, at: new Date().toISOString() });
+  };
+  const setCnt = (c: Record<number, number>) => {
+    setCntRaw(c);
+    saveHand(side, { amount: DENOMS.reduce((a, k) => a + k * (c[k] ?? 0), 0), counts: c, at: new Date().toISOString() });
+  };
   const counted = DENOMS.reduce((a, k) => a + k * (cnt[k] ?? 0), 0);
   const [known, setKnown] = useState<number | undefined>(undefined);
   const value = counting ? counted : actual;
@@ -370,7 +400,7 @@ function CashCheckView() {
           <Field label="手元の現金（円）">
             {counting ? <div style={{ fontSize: 22, fontWeight: 700 }}>{yen(counted)}</div> : <NumInput value={actual} placeholder="例: 46132" onChange={setActual} onClear={() => setActual(undefined)} />}
           </Field>
-          <button className="btn small" onClick={() => setCounting(!counting)}>
+          <button className="btn small" onClick={() => { if (counting) setCnt({}); else setActual(undefined); setCounting(!counting); }}>
             {counting ? '金額で入れる' : '🪙 お札・小銭を数えて入れる'}
           </button>
         </div>
@@ -475,3 +505,4 @@ function CashCheckView() {
     </>
   );
 }
+
