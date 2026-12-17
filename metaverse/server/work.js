@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS work_months (month TEXT NOT NULL, user_id INTEGER NOT
 `);
 // その日だけの時給（手入力。空ならいつもの時給）
 if (!db.prepare('PRAGMA table_info(work_days)').all().some(c => c.name === 'hourly')) db.exec('ALTER TABLE work_days ADD COLUMN hourly INTEGER');
+// 1日に時間を2つ以上（例：9:00〜12:00 と 13:00〜16:00）。[{ start, end, hourly }]。空なら start・end・hourly の1つだけ
+if (!db.prepare('PRAGMA table_info(work_days)').all().some(c => c.name === 'slots')) db.exec('ALTER TABLE work_days ADD COLUMN slots TEXT');
 
 const RE_DAY = /^\d{4}-\d{2}-\d{2}$/, RE_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, RE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
@@ -55,6 +57,21 @@ const scheduledOn = (st, day) => (st ? st.schedule.filter(s => s.days.includes(w
 // その日の時給：その曜日の時間割に時給があればそれ、なければ、ふだんの時給
 const rateOn = (st, day) => { if (!st) return 0; const s = scheduledOn(st, day).find(x => x.hourly != null) || st.schedule.find(x => x.hourly != null && x.days.includes(weekdayOf(day))); return s ? s.hourly : st.hourly; };
 
+const slotsOf = (r) => { const a = r.slots ? parse(r.slots, null) : null; return Array.isArray(a) && a.length ? a : [{ start: r.start, end: r.end, hourly: r.hourly }]; };
+/** 時間（1〜5つ）をたしかめる：[{ start, end, hourly }]。重なりはだめ。時間の順にならべる */
+function checkSlots(list) {
+  if (!Array.isArray(list) || !list.length || list.length > 5) return { error: '時間は1〜5つまでです' };
+  const out = [];
+  for (const x of list) {
+    if (!RE_HM.test(x.start || '') || !RE_HM.test(x.end || '') || x.start >= x.end) return { error: '時間が正しくありません（例：20:00〜22:30）' };
+    const h = x.hourly === '' || x.hourly == null ? null : Number(x.hourly);
+    if (h !== null && (!Number.isInteger(h) || h < 0 || h > 100000)) return { error: '時給は0〜100000円の整数にしてください' };
+    out.push({ start: x.start, end: x.end, hourly: h });
+  }
+  out.sort((a, b) => a.start.localeCompare(b.start));
+  for (let i = 1; i < out.length; i++) if (out[i].start < out[i - 1].end) return { error: `時間が重なっています（${out[i - 1].start}〜${out[i - 1].end} と ${out[i].start}〜${out[i].end}）` };
+  return { slots: out };
+}
 /** ある先生の、ある月の勤務の一覧と計算 */
 function teacherMonth(userId, month) {
   const t = teacherRow(userId); if (!t) return null;
@@ -71,14 +88,17 @@ function teacherMonth(userId, month) {
     const one = (rate, minutes) => ({ rate, parts: minutes ? [{ rate, minutes }] : [] });
     if (r && r.status === 'off') { days.push({ ...base, status: 'off', minutes: 0, parts: [], sub: subsFor.has(day) ? { id: subsFor.get(day), name: name(subsFor.get(day)) } : null }); continue; }
     if (r && (r.status === 'custom' || r.status === 'extra' || r.status === 'sub')) {
-      const m = span(r.start, r.end), rate = r.hourly != null ? r.hourly : base.rate;
-      days.push({ ...base, ...one(rate, m), status: r.status, start: r.start, end: r.end, minutes: m, hourlySet: r.hourly != null, subFor: r.sub_for ? { id: r.sub_for, name: name(r.sub_for) } : null });
+      const sl = slotsOf(r).map(x => ({ start: x.start, end: x.end, hourly: x.hourly != null ? x.hourly : null, rate: x.hourly != null ? x.hourly : base.rate, minutes: span(x.start, x.end) }));
+      const pm = new Map(); for (const x of sl) pm.set(x.rate, (pm.get(x.rate) || 0) + x.minutes);
+      const parts = [...pm].map(([rate, minutes]) => ({ rate, minutes })).filter(p => p.minutes);
+      days.push({ ...base, rate: sl[0].rate, parts, slots: sl, status: r.status, start: sl[0].start, end: sl[sl.length - 1].end, minutes: sl.reduce((a, x) => a + x.minutes, 0), hourlySet: sl.some(x => x.hourly != null), subFor: r.sub_for ? { id: r.sub_for, name: name(r.sub_for) } : null });
       continue;
     }
     if (closed.has(day)) { days.push({ ...base, status: 'closed', minutes: 0, parts: [] }); continue; }
     const pm = new Map(); for (const s of sch) { const rt = s.hourly != null ? s.hourly : st.hourly; pm.set(rt, (pm.get(rt) || 0) + span(s.start, s.end)); }
     const parts = [...pm].map(([rate, minutes]) => ({ rate, minutes }));
-    days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0), parts, rate: parts.length ? parts[0].rate : base.rate });
+    days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0), parts, rate: parts.length ? parts[0].rate : base.rate,
+      slots: sch.map(s => ({ start: s.start, end: s.end, hourly: s.hourly != null ? s.hourly : null, rate: s.hourly != null ? s.hourly : st.hourly, minutes: span(s.start, s.end) })) });
   }
   for (const d of days) d.yen = Math.round(d.parts.reduce((a, p) => a + p.minutes * p.rate, 0) / 60);
   const minutes = days.reduce((a, d) => a + d.minutes, 0), hourly = st ? st.hourly : 0;
@@ -117,7 +137,7 @@ function setDay(b, actorId) {
     }
     db.prepare('DELETE FROM work_days WHERE sub_for = ? AND day = ?').run(userId, day); return null;
   };
-  const put = (uid, status, s, e, subFor, hr = null) => db.prepare('INSERT INTO work_days (user_id, day, status, start, end, sub_for, updated_at, hourly) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET status = excluded.status, start = excluded.start, end = excluded.end, sub_for = excluded.sub_for, updated_at = excluded.updated_at, hourly = excluded.hourly').run(uid, day, status, s, e, subFor, now(), hr);
+  const put = (uid, status, s, e, subFor, hr = null, slots = null) => db.prepare('INSERT INTO work_days (user_id, day, status, start, end, sub_for, updated_at, hourly, slots) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET status = excluded.status, start = excluded.start, end = excluded.end, sub_for = excluded.sub_for, updated_at = excluded.updated_at, hourly = excluded.hourly, slots = excluded.slots').run(uid, day, status, s, e, subFor, now(), hr, slots && slots.length > 1 ? JSON.stringify(slots) : null);
   // その日だけの時給（空なら、いつもの時給）
   const hr = b.hourly === '' || b.hourly == null ? null : Number(b.hourly);
   if (hr !== null && (!Number.isInteger(hr) || hr < 0 || hr > 100000)) return { error: '時給は0〜100000円の整数にしてください' };
@@ -141,9 +161,20 @@ function setDay(b, actorId) {
     put(userId, 'off', null, null, null);
     if (sub) put(sub.id, 'sub', s, en, userId, hr);
   } else if (status === 'custom' || status === 'extra') {
-    if (!RE_HM.test(b.start || '') || !RE_HM.test(b.end || '') || b.start >= b.end) return { error: '時間が正しくありません（例：20:00〜22:30）' };
+    // slots があれば1日に何個か。なければ start・end・hourly の1つ
+    let list = Array.isArray(b.slots) ? b.slots : [{ start: b.start, end: b.end, hourly: hr }];
+    // append：「＋ 日を足す」で、もう勤務がある日なら、その日の時間に足す
+    if (b.append) {
+      const cur = db.prepare('SELECT * FROM work_days WHERE user_id = ? AND day = ?').get(userId, day);
+      const before = cur && (cur.status === 'custom' || cur.status === 'extra') ? slotsOf(cur)
+        : !cur && sch.length && !closedSet(month).has(day) ? sch.map(s => ({ start: s.start, end: s.end, hourly: s.hourly != null ? s.hourly : null })) : [];
+      if (cur && cur.status === 'sub') return { error: 'この日は代わりの勤務が入っています。日付を押して直してください' };
+      list = [...before, ...list];
+    }
+    const cs = checkSlots(list); if (cs.error) return { error: cs.error };
     const e = clearSub(); if (e) return { error: e };
-    put(userId, sch.length ? 'custom' : 'extra', b.start, b.end, null, hr);
+    const sl = cs.slots;
+    put(userId, sch.length ? 'custom' : 'extra', sl[0].start, sl[sl.length - 1].end, null, sl.length === 1 ? sl[0].hourly : null, sl);
   } else return { error: '何に直すかえらんでください' };
   audit(actorId, 'work.day', t.name, { day, status, subId: b.subId || null, hourly: hr });
   return { ok: true };

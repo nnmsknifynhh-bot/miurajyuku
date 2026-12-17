@@ -68,7 +68,7 @@
       const others = d.teachers.filter(x => x.id !== t.id);
       for (const day of t.days) {
         const chip = el('button', 'wk-day st-' + day.status); chip.type = 'button';
-        const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : `${day.start}〜${day.end}`;
+        const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : day.slots && day.slots.length > 1 && day.status !== 'normal' ? day.slots.map(x => `${x.start}〜${x.end}`).join('・') : `${day.start}〜${day.end}`;
         chip.append(el('b', null, `${md(day.day)}(${day.weekday})${day.holiday ? '㊗' : ''}`), el('span', null, what));
         if (day.minutes && t.byRate && (t.byRate.length > 1 || day.hourlySet)) chip.append(el('small', null, (day.parts && day.parts.length > 1 ? day.parts.map(p => yen(p.rate)).join('／') : yen(day.rate)) + (day.hourlySet ? '（手入力）' : '')));
         if (day.status === 'sub') chip.append(el('small', null, `${day.subFor.name}の代わり`));
@@ -86,7 +86,7 @@
         const s1 = el('input'); s1.type = 'time'; s1.value = '20:00'; const e1 = el('input'); e1.type = 'time'; e1.value = '22:00';
         const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.placeholder = `時給（空＝${t.hourly}円）`; hr.style.width = '150px';
         const ab = el('button', 'btn small secondary', '＋ 日を足す'); ab.type = 'button';
-        ab.onclick = () => { if (!di.value) return toast('日付をえらんでください'); call('PUT', '/api/admin/work/day', { userId: t.id, day: di.value, status: 'extra', start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }, '足しました'); };
+        ab.onclick = () => { if (!di.value) return toast('日付をえらんでください'); call('PUT', '/api/admin/work/day', { userId: t.id, day: di.value, status: 'extra', append: true, start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }, '足しました'); };
         add.append(di, s1, el('span', null, '〜'), e1, hr, ab); sec.append(add);
       }
 
@@ -132,15 +132,30 @@
       const subRow = el('div', 'gb-row'); const ss = el('select'); ss.append(new Option('代わりの先生なし', ''));
       others.forEach(o => ss.append(new Option(`代わり：${o.name}先生`, String(o.id)))); ss.value = day.sub ? String(day.sub.id) : '';
       if (day.scheduled.length) { subRow.append(ss); b.append(subRow); }
-      const rC = opt('custom', '時間・時給を変える');
-      const tr = el('div', 'gb-row'); const s1 = el('input'); s1.type = 'time'; s1.value = day.start || (day.scheduled[0] || '20:00〜').slice(0, 5); const e1 = el('input'); e1.type = 'time'; e1.value = day.end || (day.scheduled[day.scheduled.length - 1] || '〜22:00').slice(-5);
-      tr.append(s1, el('span', null, '〜'), e1); b.append(tr);
-      // その日だけの時給（授業によって時給がちがうとき）。空なら、いつもの時給
-      const hrRow = el('div', 'gb-row'); const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.style.width = '140px';
-      hr.placeholder = `空＝${day.rate}円`; hr.value = day.hourlySet ? String(day.rate) : '';
-      hrRow.append(el('span', null, '時給'), hr, el('span', null, '円'), el('small', 'muted', '（この日だけ。代わりの先生にも使えます）')); b.append(hrRow);
+      const rC = opt('custom', '時間・時給を変える（1日に2つ以上の時間も入れられます）');
       const toCustom = () => { if (rN && rN.checked) rC.checked = true; };
-      s1.oninput = toCustom; e1.oninput = toCustom; hr.oninput = toCustom;
+      // 時間の行（はじめ〜おわり・時給）。「＋ 時間を足す」で 9:00〜12:00 と 13:00〜16:00 のように分けられる
+      const slotBox = el('div'); b.append(slotBox);
+      const slotRows = [];
+      const addSlot = (x) => {
+        const row = el('div', 'gb-row');
+        const s1 = el('input'); s1.type = 'time'; s1.value = x.start; const e1 = el('input'); e1.type = 'time'; e1.value = x.end;
+        const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.style.width = '120px';
+        hr.placeholder = `時給（空＝${x.rate || t.hourly}円）`; hr.value = x.hourly != null ? String(x.hourly) : '';
+        const del = el('button', 'btn small secondary', '×'); del.type = 'button'; del.title = 'この時間を消す';
+        const o = { row, get: () => ({ start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }) };
+        del.onclick = () => { if (slotRows.length <= 1) return; slotRows.splice(slotRows.indexOf(o), 1); row.remove(); toCustom(); };
+        s1.oninput = toCustom; e1.oninput = toCustom; hr.oninput = toCustom;
+        row.style.flexWrap = 'nowrap'; row.style.gap = '4px'; s1.style.width = e1.style.width = '122px'; hr.style.width = '90px';
+        row.append(s1, el('span', null, '〜'), e1, el('span', null, '時給'), hr, el('span', null, '円'), del);
+        slotRows.push(o); slotBox.append(row);
+      };
+      const first = day.slots && day.slots.length ? day.slots : [{ start: day.start || (day.scheduled[0] || '20:00〜').slice(0, 5), end: day.end || (day.scheduled[day.scheduled.length - 1] || '〜22:00').slice(-5), hourly: day.hourlySet ? day.rate : null, rate: day.rate }];
+      first.forEach(x => addSlot(x));
+      const more = el('button', 'btn small secondary', '＋ 時間を足す'); more.type = 'button';
+      more.onclick = () => { if (slotRows.length >= 5) return toast('時間は5つまでです'); const last = slotRows[slotRows.length - 1].get(); addSlot({ start: last.end || '13:00', end: last.end && last.end < '23:00' ? `${String(Math.min(23, Number(last.end.slice(0, 2)) + 3)).padStart(2, '0')}:${last.end.slice(3)}` : '16:00', hourly: null, rate: day.rate }); toCustom(); };
+      b.append(more, el('small', 'muted', '時給は空なら、いつもの時給（この日だけ。代わりの先生にも使えます）'));
+      const hr = { get value() { const v = slotRows[0].get().hourly; return v == null ? '' : String(v); } };
       ({ normal: rN, off: rO, custom: rC }[cur] || rO).checked = true;
       if (day.status === 'sub') b.append(el('small', 'muted', `${day.subFor.name}先生の代わりの日です。休みにすると、この代わりは消えます（${day.subFor.name}先生の休みはそのまま）。`));
       const acts = el('div', 'dialog-actions');
@@ -151,7 +166,7 @@
         let body = { userId: t.id, day: day.day, status: v };
         if (v === 'off' && !day.scheduled.length) body = { userId: t.id, day: day.day, status: 'normal' }; // 予定のない日：記録を消す
         if (v === 'off' && day.scheduled.length && ss.value) Object.assign(body, { subId: Number(ss.value), hourly: hr.value === '' ? null : Number(hr.value) });
-        if (v === 'custom') Object.assign(body, { start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) });
+        if (v === 'custom') Object.assign(body, { slots: slotRows.map(o => o.get()) });
         dlg.close(); await call('PUT', '/api/admin/work/day', body, '保存しました');
       };
       acts.append(cancel, ok); b.append(acts); dlg.append(b);

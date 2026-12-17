@@ -117,3 +117,24 @@ test('その日だけの時給を手入力できる・同じ日に時給のち�
   const csv = (await fetch(`${base}/api/admin/work/csv?month=${M2}`, { headers: { Cookie: owner } }).then(r => r.text()));
   assert.ok(csv.includes('1800×2:00＋1300×1:00'), 'CSV に内訳');
 });
+
+test('1日に時間を2つ以上（9:00〜12:00 と 13:00〜16:00）・「日を足す」はその日に足す・重なりはだめ', async () => {
+  const M3 = '2027-03';
+  const get = async () => (await http('GET', '/api/admin/work?month=' + M3, null, owner)).data.teachers.find(t => t.id === aiju.id);
+  // 3/7（日）：日を足す → 同じ日にもう1つ足す
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-03-07', status: 'extra', append: true, start: '09:00', end: '12:00', hourly: 1800 }, owner)).status, 200);
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-03-07', status: 'extra', append: true, start: '13:00', end: '16:00', hourly: 1500 }, owner)).status, 200);
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-03-07', status: 'extra', append: true, start: '15:00', end: '17:00' }, owner)).status, 400, '重なりはだめ');
+  let d = (await get()).days.find(x => x.day === '2027-03-07');
+  assert.deepEqual(d.slots.map(x => `${x.start}-${x.end}:${x.rate}`), ['09:00-12:00:1800', '13:00-16:00:1500']);
+  assert.equal(d.minutes, 360); assert.equal(d.yen, 3 * 1800 + 3 * 1500);
+  // ダイアログから：2つの時間をまとめて保存（時給は1つは空＝ふだん）
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-03-07', status: 'custom', slots: [{ start: '13:00', end: '15:00', hourly: null }, { start: '09:00', end: '11:00', hourly: 2000 }] }, owner)).status, 200);
+  d = (await get()).days.find(x => x.day === '2027-03-07');
+  assert.deepEqual(d.slots.map(x => `${x.start}-${x.end}:${x.rate}`), ['09:00-11:00:2000', '13:00-15:00:1400']);
+  assert.equal(d.yen, 2 * 2000 + 2 * 1400);
+  // 1つにもどす
+  await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-03-07', status: 'custom', slots: [{ start: '10:00', end: '12:00' }] }, owner);
+  d = (await get()).days.find(x => x.day === '2027-03-07');
+  assert.equal(d.slots.length, 1); assert.equal(d.minutes, 120);
+});
