@@ -995,3 +995,22 @@ describe('軽自動車など高速代だけ違う運転手', () => {
     expect(driverFare(act, act.driverPay.payments[1])).toBe(770);
   });
 });
+
+describe('項目別CSV：部費と入会金を1行にまとめる', () => {
+  it('女子の月謝は「12月女子部費」、入会金は名前つきで1行', () => {
+    const full = emptyData();
+    const add = (n: Parameters<typeof addTx>[1]) => { const t = addTx(full, n); t.side = 'girls'; return t; };
+    add({ date: '2026-11-30', counterparty: '前年度', amount: 10000, direction: 'in', category: 'opening', description: '繰越' });
+    add({ date: '2026-12-01', counterparty: '森母', amount: 5000, direction: 'in', category: 'fee', description: '12月分 月謝（森家）' });
+    add({ date: '2026-12-02', counterparty: '青木母', amount: 8000, direction: 'in', category: 'fee', description: '12月分 月謝（青木家）' });
+    add({ date: '2026-12-02', counterparty: '会計', amount: 18000, direction: 'in', category: 'feeTransfer', description: '12月分 男子の月謝を預かり' });
+    add({ date: '2026-12-02', counterparty: '森母', amount: 2000, direction: 'in', category: 'join', description: '入会金（森 花子）' });
+    add({ date: '2026-12-02', counterparty: '青木母', amount: 2000, direction: 'in', category: 'join', description: '入会金（青木 美咲）' });
+    const lines = itemizedCsv(full, ['girls'], '2026-12-01', '2026-12-31', toCsv).split(/\r?\n/);
+    expect(lines[1]).toContain('令和8年');
+    expect(lines[3]).toContain('11月分繰越金');
+    expect(lines.find((l) => l.includes('12月女子部費'))).toMatch(/^,12,2,13000,/);
+    expect(lines.find((l) => l.includes('12月男子部費'))).toMatch(/^,12,2,18000,/);
+    expect(lines.find((l) => l.includes('入会金（森 花子、青木 美咲）'))).toMatch(/^,12,2,4000,/);
+  });
+});

@@ -28,8 +28,38 @@ export function itemRows(v: AppData): ItemRow[] {
     const c = t.direction === 'in' ? 'in' : col;
     rows.push({ date: t.date, order: t.createdAt, no: receiptNosForTx(v, t).map((n) => `No.${n}`).join('・'), col: c, amount: t.amount, signed: t.direction === 'in' ? t.amount : -t.amount, text });
   };
+  // 部費（月謝）と入会金・スポーツ保険は、Excel と同じく1行にまとめる
+  const groups = new Map<string, { date: string; order: string; amount: number; text: (n: number) => string; names: string[] }>();
+  const addGroup = (k: string, t: Tx, text: (n: number) => string, name?: string) => {
+    const g = groups.get(k) ?? { date: t.date, order: t.createdAt, amount: 0, text, names: [] };
+    g.amount += t.direction === 'in' ? t.amount : -t.amount;
+    if (t.date > g.date) g.date = t.date;
+    if (name && !g.names.includes(name)) g.names.push(name);
+    groups.set(k, g);
+  };
+  const sideName = SIDE_LABEL[v.side ?? 'boys'];
   for (const t of v.txs) {
     if (t.voided) continue;
+    const ym = t.date.slice(0, 7);
+    if (t.category === 'fee') {
+      const bill = v.bills.find((b) => b.id === t.related?.id);
+      const bm = bill ? Number(bill.month.slice(5)) : Number(t.description.match(/^(\d+)月分/)?.[1] ?? t.date.slice(5, 7));
+      addGroup(`fee|${bm}|${ym}`, t, (n) => `${bm}月${sideName}部費（${n}家庭）`, t.related?.id);
+      continue;
+    }
+    if (t.category === 'feeTransfer') {
+      const bm = Number(t.description.match(/^(\d+)月分/)?.[1] ?? t.date.slice(5, 7));
+      addGroup(`feeT|${bm}|${ym}`, t, () => `${bm}月男子部費`);
+      continue;
+    }
+    if (t.category === 'join') {
+      const label = t.description.replace(/（.*$/, '');
+      const name = t.description.match(/（(.+)）/)?.[1] ?? t.counterparty;
+      addGroup(`join|${label}|${t.date}`, t, () => '', name);
+      const g = groups.get(`join|${label}|${t.date}`)!;
+      g.text = () => `${label}（${g.names.join('、')}）`;
+      continue;
+    }
     if (t.category === 'opening') {
       rows.push({ date: t.date, order: t.createdAt, no: '', col: 'in', amount: t.amount, signed: t.direction === 'in' ? t.amount : -t.amount, text: t.description || '繰越', opening: true });
       continue;
@@ -62,6 +92,10 @@ export function itemRows(v: AppData): ItemRow[] {
     }
     push(t, t.item ? EXPENSE_COL[t.item] : 'other', t.item && !t.description ? CATEGORY[t.item] : t.description);
   }
+  for (const g of groups.values()) {
+    if (!g.amount) continue;
+    rows.push({ date: g.date, order: g.order, no: '', col: g.amount > 0 ? 'in' : 'other', amount: Math.abs(g.amount), signed: g.amount, text: g.text(g.names.length) });
+  }
   // 精算済みの準備金で買ったもの（レシートの金額）
   for (const e of v.expenses) {
     if (e.funding !== 'advance' || !e.dayId || !settled.has(key(e.dayId, e.purchaser))) continue;
@@ -88,7 +122,9 @@ const cell = (n: number) => (n ? n : '');
 /**
  * 項目別の収入収支 CSV（1か月分など）。sides = ['girls'] / ['boys'] / ['girls','boys']（まとめ。男子の前に「以下男子」）
  */
-export function itemizedCsv(full: AppData, sides: Side[], from: string, to: string, toCsv: (rows: unknown[][]) => string): string {
+export interface CashCount { side: Side; amount: number; counts?: Record<number, number>; at: string }
+
+export function itemizedCsv(full: AppData, sides: Side[], from: string, to: string, toCsv: (rows: unknown[][]) => string, cash: CashCount[] = []): string {
   const all = from <= '0001-01-01';
   const fy = fiscalYearOf(all ? to.slice(0, 4) > '9000' ? new Date().toISOString().slice(0, 10) : to : from, full.settings.fiscalStartMonth);
   const [y1, m] = from.split('-').map(Number);
@@ -98,8 +134,11 @@ export function itemizedCsv(full: AppData, sides: Side[], from: string, to: stri
   const per = sides.map((s) => ({ side: s, rows: itemRows(sideView(full, s)) }));
   const isOpening = (r: ItemRow) => r.date < from || (!!r.opening && r.date <= to);
   const opening = per.reduce((a, p) => a + p.rows.filter(isOpening).reduce((x, r) => x + r.signed, 0), 0);
-  const head = ['No.', '月', '日', ...ITEM_COLS.map((c) => ITEM_LABEL[c]), '残高', '備考'];
-  const out: unknown[][] = [[title, '', '', '', '', '', '', '', '', '先月残高', opening], head, ['', '', '', '', '', '', '', '', '', '', opening, '前月繰越金']];
+  const head = ['No.', `令和${fy - 2018}年`, '', ...ITEM_COLS.map((c) => ITEM_LABEL[c]), '残高', '備考'];
+  const head2 = ['', '月', '日', ...ITEM_COLS.map(() => ''), '', ''];
+  const prevM = m === 1 ? 12 : m - 1;
+  const openText = all ? '繰越金' : `${prevM}月分繰越金`;
+  const out: unknown[][] = [[title, '', '', '', '', '', '', '', '', '先月残高', opening], head, head2, ['', '', '', '', '', '', '', '', '', '', opening, openText]];
   const sums: Record<ItemCol, number> = { in: 0, entry: 0, expedition: 0, social: 0, coachFood: 0, supplies: 0, other: 0 };
   let bal = opening;
   per.forEach((p, i) => {
@@ -117,5 +156,13 @@ export function itemizedCsv(full: AppData, sides: Side[], from: string, to: stri
   out.push([]);
   out.push(['当月項目別出納', '', '', ...ITEM_COLS.map((c) => sums[c]), '出納/月', sums.in - outSum]);
   out.push(['', '', '', '', '', '', '', '', '', '残高', bal]);
+  // 金種表（現金チェックで数えた枚数）
+  for (const c of cash.filter((x) => sides.includes(x.side))) {
+    out.push([]);
+    const at = new Date(c.at);
+    out.push([`金種表（${sides.length > 1 ? SIDE_LABEL[c.side] : ''}${at.getMonth() + 1}月${at.getDate()}日 現金チェック）`, '', '', '金種', '枚数', '金額']);
+    if (c.counts) for (const [k, n] of Object.entries(c.counts).map(([k, n]) => [Number(k), n] as const).sort((a, b) => b[0] - a[0])) if (n) out.push(['', '', '', k, n, k * n]);
+    out.push(['', '', '', '合計', '', c.amount]);
+  }
   return toCsv(out);
 }

@@ -126,10 +126,10 @@ export function Ledger() {
             </button>
           </div>
           <div className="row" style={{ marginTop: 6 }}>
-            <button className="btn small" onClick={() => download(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.csv`, itemizedCsv(full, [d.side ?? 'boys'], from, to, toCsv))}>
+            <button className="btn small" onClick={() => download(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.csv`, itemizedCsv(full, [d.side ?? 'boys'], from, to, toCsv, cashCounts()))}>
               ⬇ 項目別CSV（{SIDE_LABEL[d.side ?? 'boys']}）
             </button>
-            <button className="btn small" onClick={() => download(`項目別_男女まとめ_${label}.csv`, itemizedCsv(full, ['girls', 'boys'], from, to, toCsv))}>
+            <button className="btn small" onClick={() => download(`項目別_男女まとめ_${label}.csv`, itemizedCsv(full, ['girls', 'boys'], from, to, toCsv, cashCounts()))}>
               ⬇ 項目別CSV（男女まとめ）
             </button>
           </div>
@@ -506,3 +506,11 @@ function CashCheckView() {
   );
 }
 
+
+/** 現金チェックで保存した手元の現金（項目別CSVの金種表に使う） */
+function cashCounts() {
+  return (['girls', 'boys'] as const).flatMap((side) => {
+    const h = loadHand(side);
+    return h ? [{ side, ...h }] : [];
+  });
+}
