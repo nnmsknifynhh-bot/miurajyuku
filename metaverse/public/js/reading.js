@@ -68,6 +68,25 @@
     return filled;
   }
   // 本文の単語のうち、聞き取れたもの（順番どおりにいちばん多く合うところをさがす）
+  // ── くらべ方をやさしくする（練習の聞き取り用）──
+  // 同じ音の単語は同じあつかい（聞き取りが別のつづりで文字にすることがあるため）
+  const HOMO = [['to', 'two', 'too'], ['there', 'their'], ['here', 'hear'], ['know', 'no'], ['write', 'right'], ['for', 'four'], ['one', 'won'], ['by', 'buy', 'bye'], ['see', 'sea'], ['meet', 'meat'], ['week', 'weak'], ['hour', 'our'], ['eight', 'ate'], ['new', 'knew'], ['son', 'sun'], ['wear', 'where'], ['whole', 'hole'], ['piece', 'peace'], ['red', 'read'], ['flower', 'flour'], ['made', 'maid'], ['tail', 'tale'], ['wait', 'weight'], ['would', 'wood'], ['i', 'eye'], ['be', 'bee'], ['so', 'sew'], ['blue', 'blew'], ['ok', 'okay']];
+  const HOMO_OF = new Map(); HOMO.forEach((g, i) => g.forEach(w => HOMO_OF.set(w, i)));
+  // 短い単語（a・the など）：日本語の発音だと文字にならないことが多いので、言えていなくても「言えた」にする
+  const EASY = new Set(['a', 'an', 'the', 'to', 'of']);
+  const stem = (w) => w.length > 4 ? w.replace(/(ies|es|s|ed|d|ing)$/, '') : w.replace(/s$/, '');
+  function lev1(a, b) { // 1文字ちがいまで（入れかえ・たりない・多い）
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, d = 0;
+    while (i < a.length && j < b.length) { if (a[i] === b[j]) { i++; j++; continue; } if (++d > 1) return false; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+    return d + (a.length - i) + (b.length - j) <= 1;
+  }
+  function sameWord(a, b) {
+    if (a === b) return true;
+    if (HOMO_OF.has(a) && HOMO_OF.get(a) === HOMO_OF.get(b)) return true;
+    if (a.length >= 3 && b.length >= 3 && stem(a) === stem(b)) return true; // dog / dogs、play / played
+    return a.length >= 5 && b.length >= 5 && lev1(a, b);
+  }
   function grade(words, heard) {
     const P = [], owner = [];
     words.forEach((w, i) => toks(w).forEach(t => { P.push(t); owner.push(i); }));
@@ -75,10 +94,12 @@
     for (const w of String(heard).split(/\s+/)) H.push(...toks(w));
     const n = P.length, m = H.length;
     const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = P[i] === H[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    const eq = (i, j) => sameWord(P[i], H[j]);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = eq(i, j) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     const hit = new Array(n).fill(false), hitJ = new Array(n).fill(-1);
-    for (let i = 0, j = 0; i < n && j < m;) { if (P[i] === H[j]) { hit[i] = true; hitJ[i] = j; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+    for (let i = 0, j = 0; i < n && j < m;) { if (eq(i, j)) { hit[i] = true; hitJ[i] = j; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
     for (const k of nameFill(words, owner, hitJ, m)) hit[k] = true; // 名前は、その場所で何か言っていればOK
+    if (m) P.forEach((t, k) => { if (EASY.has(t)) hit[k] = true; }); // 短い単語は、何か言っていればOK
     const ok = words.map(() => true);
     hit.forEach((h, k) => { if (!h) ok[owner[k]] = false; });
     const score = words.length ? Math.round(ok.filter(Boolean).length / words.length * 100) : 0;
@@ -146,7 +167,7 @@
         const left = el('span'); left.append(el('b', null, (showGrade && !staff ? `【${u.grade}】` : '') + u.title), el('small', null, `${staff ? u.grade + '・' : ''}${u.words}語・⏱ ${mmss(u.limit)}`));
         const st2 = el('small', 'rd-status');
         st2.textContent = u.test.passed ? `🏅 テストクリア（${u.test.best}点）`
-          : u.practice.passed ? `✅ 訳だけで合格 → テストへ！（クリアで +${u.test.nextPoints}pt）`
+          : u.practice.passed ? `✅ ${u.practice.teacherOk ? '先生OK' : '訳だけで合格'} → テストへ！（クリアで +${u.test.nextPoints}pt）`
           : u.practice.enPassed ? `✅ 英文で合格 → 次は「訳だけ」で練習（${u.practice.best != null ? u.practice.best + '点' : 'まだ'}）`
           : u.practice.count ? `英文で練習 ${u.practice.enBest}点（${u.practice.count}回）` : 'はじめて';
         left.append(st2);
@@ -365,24 +386,37 @@
       }
     }
 
+    // 聞き取りの候補（1つの区切りに3つまで）から、本文といちばん合う組み合わせで採点する
+    function bestGrade(interim = '') {
+      const words = wordsOf(st.unit.lines.map(l => l.en).join(' '));
+      const alts = (st.alts && st.alts.length === st.finals.length) ? st.alts : st.finals.map(t => [t]);
+      const pick = alts.map(a => a[0] || '');
+      let best = grade(words, [...pick, interim].join(' '));
+      for (let i = 0; i < alts.length; i++) for (let k = 1; k < alts[i].length; k++) {
+        const trial = pick.slice(); trial[i] = alts[i][k];
+        const g = grade(words, [...trial, interim].join(' '));
+        if (g.score > best.score) { best = g; pick[i] = alts[i][k]; }
+      }
+      return best;
+    }
     function startRec() {
       if (!SR || st.recording) return;
       // iPhone・iPad のホーム画面アプリ：開いてから初めてのときは、先にマイクの許可だけもらう（もう一度押してもらう）
       if (window.Mic && Mic.iosPwa() && !Mic.warm) { Mic.warmUpIfNeeded(); return; }
       if (window.speechSynthesis) speechSynthesis.cancel();
-      st.finals = []; st.interim = ''; st.result = null; st.recording = true; st.startAt = Date.now(); st.lastAt = 0;
+      st.finals = []; st.alts = []; st.interim = ''; st.result = null; st.recording = true; st.startAt = Date.now(); st.lastAt = 0;
       const rec = new SR();
-      rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+      rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 3; // 候補を3つまで見る
       rec.onresult = (ev) => {
         let interim = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           const t = ev.results[i][0].transcript;
-          if (ev.results[i].isFinal) st.finals.push(t); else interim += t;
+          if (ev.results[i].isFinal) { st.finals.push(t); st.alts.push([...ev.results[i]].map(a => a.transcript).filter(Boolean)); } else interim += t;
         }
         st.interim = interim; st.lastAt = Date.now();
         const live = $('#rd-live'); if (live) live.textContent = `🎧 ${[...st.finals.slice(-1), interim].join(' ').slice(-80)}`;
         // 最後まで読めたら、自動でおわる
-        const g = grade(wordsOf(st.unit.lines.map(l => l.en).join(' ')), [...st.finals, interim].join(' '));
+        const g = bestGrade(interim);
         if (g.score === 100) setTimeout(() => { if (st.recording) finish(); }, 800);
       };
       rec.onerror = (ev) => {
@@ -410,15 +444,15 @@
       const rec = st.rec; st.rec = null; st.recording = false;
       if (rec && rec.azure) { try { rec.azure.stopContinuousRecognitionAsync(() => rec.azure.close(), () => rec.azure.close()); } catch (e) {} }
       else if (rec) { try { rec.onend = null; rec.stop(); } catch (e) {} }
-      if (discard) { st.finals = []; st.interim = ''; }
+      if (discard) { st.finals = []; st.alts = []; st.interim = ''; }
     }
     async function finish() {
       if (!st.recording) return;
       if (st.mode === 'test') return finishTest();
       const end = st.lastAt || Date.now();
-      const heard = [...st.finals, st.interim].join(' ');
+      const interimNow = st.interim;
       stopRec(false);
-      const g = grade(wordsOf(st.unit.lines.map(l => l.en).join(' ')), heard);
+      const g = bestGrade(interimNow);
       const seconds = Math.max(1, Math.round((end - st.startAt) / 1000));
       const missing = g.ok.filter(x => !x).length; // 練習（無料の聞き取り）では赤＝聞き取れなかった単語
       const passed = g.score >= PASS && seconds <= st.unit.limit && missing <= maxMissOf(st.unit);

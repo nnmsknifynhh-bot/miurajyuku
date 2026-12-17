@@ -11,6 +11,8 @@ CREATE INDEX IF NOT EXISTS idx_reading_practice_user ON reading_practice(user_id
 CREATE TABLE IF NOT EXISTS reading_tests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, unit_id INTEGER NOT NULL, attempt INTEGER NOT NULL, score INTEGER NOT NULL, accuracy INTEGER, fluency INTEGER, completeness INTEGER, seconds INTEGER NOT NULL, limit_sec INTEGER NOT NULL, passed INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_reading_tests_user ON reading_tests(user_id, unit_id);
 `);
+// 先生OK：先生が直接聞いて「訳だけで練習」を合格にした記録
+if (!db.prepare('PRAGMA table_info(reading_practice)').all().some(c => c.name === 'by_staff')) db.exec('ALTER TABLE reading_practice ADD COLUMN by_staff INTEGER');
 // 大人英会話：その人だけの文（user_id があれば、その人だけに見える）
 if (!db.prepare('PRAGMA table_info(reading_units)').all().some(c => c.name === 'user_id')) db.exec('ALTER TABLE reading_units ADD COLUMN user_id INTEGER');
 // 単元のならび順（先生が ↑↓ で決める。決めていない単元は、名前の数字の順：Unit1-2 → Unit1-10 → Unit2-1）
@@ -197,10 +199,10 @@ function unitsFor(user) {
   const tb = staff ? null : require('./prep').textbookOf(user);
   if (tb) rows = rows.filter(u => !u.textbook || u.textbook === tb);
   return rows.map(u => {
-    const best = db.prepare(`SELECT COUNT(*) AS n, MAX(CASE WHEN ja_only = 1 THEN score END) AS best, MAX(CASE WHEN ja_only = 1 THEN passed END) AS passed,
+    const best = db.prepare(`SELECT SUM(CASE WHEN by_staff IS NULL THEN 1 ELSE 0 END) AS n, MAX(CASE WHEN ja_only = 1 AND by_staff IS NULL THEN score END) AS best, MAX(CASE WHEN ja_only = 1 THEN passed END) AS passed, MAX(CASE WHEN by_staff IS NOT NULL THEN 1 ELSE 0 END) AS teacherOk,
       MAX(CASE WHEN ja_only = 0 THEN score END) AS enBest, MAX(CASE WHEN ja_only = 0 THEN passed END) AS enPassed FROM reading_practice WHERE user_id = ? AND unit_id = ?`).get(user.id, u.id);
     const t = db.prepare('SELECT MAX(score) AS best, COUNT(*) AS n, MAX(passed) AS passed, MAX(points) AS points FROM reading_tests WHERE user_id = ? AND unit_id = ?').get(user.id, u.id);
-    return { ...view(u, c, staff ? u.grade : user.grade), practice: { count: best.n, best: best.best, passed: !!best.passed, enBest: best.enBest, enPassed: !!best.enPassed },
+    return { ...view(u, c, staff ? u.grade : user.grade), practice: { count: best.n || 0, best: best.best, passed: !!best.passed, teacherOk: !!best.teacherOk, enBest: best.enBest, enPassed: !!best.enPassed },
       test: { count: t.n, best: t.best, passed: !!t.passed, points: t.points || 0, nextPoints: t.passed ? 0 : TEST_POINTS(t.n + 1) },
       writing: (() => { const W = require('./writing'), td = W.testDay(user); return { ...W.status(user.id, u.id), ...td, testMsg: td.testNow ? null : W.testDayMessage(td) }; })() };
   });
@@ -256,10 +258,25 @@ function testSummary() {
 }
 
 // 先生用：生徒ごと・単元ごとの練習のようす
+/**
+ * 先生OK：先生が生徒の音読を直接聞いて「言えている」と判断したら、その単元の「訳だけで練習」を合格にする
+ * （本番のテストに進めるようになる。ポイントは本番で合格したときだけ）
+ */
+function teacherPass(userId, unitId, actorId) {
+  const s = db.prepare("SELECT id, display_name, role, grade FROM users WHERE id = ? AND is_active = 1").get(userId);
+  if (!s || s.role !== 'student') return { error: '生徒が見つかりません' };
+  const u = db.prepare('SELECT * FROM reading_units WHERE id = ? AND active = 1').get(unitId);
+  if (!u) return { error: '単元が見つかりません' };
+  if (db.prepare('SELECT 1 FROM reading_practice WHERE user_id = ? AND unit_id = ? AND passed = 1 AND ja_only = 1').get(userId, unitId)) return { ok: true, already: true };
+  const v = view(u, getConfig(), s.grade || u.grade);
+  db.prepare('INSERT INTO reading_practice (user_id, unit_id, score, seconds, limit_sec, passed, ja_only, created_at, by_staff) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)').run(userId, unitId, getConfig().passScore, 1, v.limit, now(), actorId);
+  audit(actorId, 'reading.teacher_pass', s.display_name, { unit: u.title });
+  return { ok: true };
+}
 function practiceSummary() {
-  return db.prepare(`SELECT p.user_id, u.display_name AS name, u.grade, p.unit_id, r.title, COUNT(*) AS count, MAX(p.score) AS best, MAX(CASE WHEN p.ja_only = 1 THEN p.passed ELSE 0 END) AS passed, MAX(CASE WHEN p.ja_only = 0 THEN p.passed ELSE 0 END) AS enPassed, MAX(p.created_at) AS last
+  return db.prepare(`SELECT p.user_id, u.display_name AS name, u.grade, p.unit_id, r.title, SUM(CASE WHEN p.by_staff IS NULL THEN 1 ELSE 0 END) AS count, MAX(CASE WHEN p.by_staff IS NULL THEN p.score END) AS best, MAX(CASE WHEN p.ja_only = 1 THEN p.passed ELSE 0 END) AS passed, MAX(CASE WHEN p.ja_only = 0 THEN p.passed ELSE 0 END) AS enPassed, MAX(CASE WHEN p.by_staff IS NOT NULL THEN 1 ELSE 0 END) AS teacherOk, MAX(p.created_at) AS last
     FROM reading_practice p JOIN users u ON u.id = p.user_id JOIN reading_units r ON r.id = p.unit_id GROUP BY p.user_id, p.unit_id ORDER BY last DESC LIMIT 300`).all()
-    .map(r => ({ ...r, passed: !!r.passed, enPassed: !!r.enPassed }));
+    .map(r => ({ ...r, passed: !!r.passed, enPassed: !!r.enPassed, teacherOk: !!r.teacherOk }));
 }
 
-module.exports = { moveUnit, MAX_MISSING, allowedMissing, TEST_POINTS, recordTest, testSummary, DEFAULT_WPM, PASS_SCORE, getConfig, setConfig, parseText, wordsOf, limitSec, addUnit, updateUnit, deleteUnit, listUnits, unitsFor, recordPractice, practiceSummary };
+module.exports = { moveUnit, MAX_MISSING, allowedMissing, TEST_POINTS, recordTest, testSummary, DEFAULT_WPM, PASS_SCORE, getConfig, setConfig, parseText, wordsOf, limitSec, addUnit, updateUnit, deleteUnit, listUnits, unitsFor, recordPractice, practiceSummary, teacherPass };

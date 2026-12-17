@@ -51,7 +51,7 @@ test('単元を登録して、生徒は自分の学年の単元を練習でき�
   r = await http('POST', '/api/reading/practice', { unitId: us[0].id, score: 92, seconds: 58 }, sc);
   assert.equal(r.data.passed, true);
   const p = (await http('GET', '/api/reading/units', null, sc)).data.units[0].practice;
-  assert.deepEqual(p, { count: 3, best: null, passed: false, enBest: 95, enPassed: true }, '英文で合格（訳だけはまだ）');
+  assert.deepEqual(p, { count: 3, best: null, passed: false, teacherOk: false, enBest: 95, enPassed: true }, '英文で合格（訳だけはまだ）');
   const adm = (await http('GET', '/api/admin/reading', null, owner)).data;
   assert.equal(adm.units.length, 2); assert.equal(adm.summary[0].count, 3);
   // 1分の語数を変えると、制限時間も変わる
@@ -162,6 +162,23 @@ test('スピーキング：聞き取れなかった単語は本文の0.5割ま�
   assert.equal((await http('POST', '/api/reading/practice', { unitId: id, score: 95, seconds: 20, jaOnly: true, missing: 4 }, m)).data.passed, false);
 });
 
+test('先生OK：先生が聞いて合格にすると、本番のテストに進める（点数・回数には入らない）', async () => {
+  const owner = (await http('POST', '/api/login', { loginId: 'owner', password: 'ownerpass1' })).cookie;
+  await http('POST', '/api/admin/users', { role: 'student', loginId: 'tok', displayName: 'tok', grade: '中3', password: 'password123' }, owner);
+  const m = (await http('POST', '/api/login', { loginId: 'tok', password: 'password123' })).cookie;
+  const unit = (await http('GET', '/api/reading/units', null, m)).data.units[0];
+  await http('POST', '/api/reading/practice', { unitId: unit.id, score: 71, seconds: 40, jaOnly: true, missing: 5 }, m);
+  assert.equal((await http('POST', '/api/reading/test', { unitId: unit.id, score: 96, seconds: 40, missing: 0 }, m)).status, 400, 'まだテストは受けられない');
+  const me = (await http('GET', '/api/admin/users', null, owner)).data.users.find(u => u.loginId === 'tok' || u.login_id === 'tok');
+  assert.equal((await http('POST', '/api/admin/reading/practice-pass', { userId: me.id, unitId: unit.id }, m)).status, 403, '生徒は押せない');
+  assert.equal((await http('POST', '/api/admin/reading/practice-pass', { userId: me.id, unitId: unit.id }, owner)).status, 200);
+  const u2 = (await http('GET', '/api/reading/units', null, m)).data.units.find(x => x.id === unit.id);
+  assert.equal(u2.practice.passed, true); assert.equal(u2.practice.teacherOk, true);
+  assert.equal(u2.practice.best, 71, 'いちばんよい点は本人の点のまま'); assert.equal(u2.practice.count, 1);
+  const row = (await http('GET', '/api/admin/reading', null, owner)).data.summary.find(r => r.user_id === me.id);
+  assert.equal(row.teacherOk, true); assert.equal(row.best, 71);
+  assert.equal((await http('POST', '/api/reading/test', { unitId: unit.id, score: 96, seconds: 40, missing: 0 }, m)).data.passed, true, '本番のテストに進める');
+});
 test('小学生は、自分の学年の単元と中1の単元をえらべる（時間は小学生の語数で計算）', async () => {
   const owner = (await http('POST', '/api/login', { loginId: 'owner', password: 'ownerpass1' })).cookie;
   await http('POST', '/api/admin/users', { role: 'student', loginId: 'es5', displayName: 'es5', grade: '小5', password: 'password123' }, owner);

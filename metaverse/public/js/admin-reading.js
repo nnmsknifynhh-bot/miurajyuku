@@ -120,14 +120,27 @@
     // ── 練習のようす ──
     const ps = section('🔁 練習のようす', `生徒ごと・単元ごとの練習の回数といちばんよい点数です。「英文で合格」→「訳だけで合格」（${d.config.passScore}点以上・時間内）になると、本番のテストを受けられます。`);
     const pw = el('div', 'table-wrap'); ps.append(pw);
-    const pt = el('table', 'logs'); const ph = el('tr'); ['生徒', '学年', '単元', '回数', 'いちばんよい点', '合格', '最後'].forEach(x => ph.append(el('th', null, x))); pt.append(el('thead')); pt.firstChild.append(ph);
+    ps.append(el('p', 'hint', '👩‍🏫 先生OK：先生が直接聞いて「言えている」と判断したら、押すと「訳だけで練習」が合格になり、本番のテストに進めます（ポイントは本番で合格したときだけ）。'));
+    const pt = el('table', 'logs'); const ph = el('tr'); ['生徒', '学年', '単元', '回数', 'いちばんよい点', '合格', '最後', ''].forEach(x => ph.append(el('th', null, x))); pt.append(el('thead')); pt.firstChild.append(ph);
     const pb = el('tbody');
     for (const r of d.summary) {
       const tr = el('tr');
-      [r.name, r.grade || '', r.title, `${r.count}回`, `${r.best}点`, r.passed ? '✅ 訳だけ' : r.enPassed ? '✅ 英文' : '', new Date(r.last).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })].forEach(v => tr.append(el('td', null, v)));
+      [r.name, r.grade || '', r.title, `${r.count}回`, r.best == null ? '' : `${r.best}点`, r.teacherOk ? '✅ 先生OK' : r.passed ? '✅ 訳だけ' : r.enPassed ? '✅ 英文' : '', new Date(r.last).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })].forEach(v => tr.append(el('td', null, v)));
+      const act = el('td');
+      if (!r.passed) {
+        const b = el('button', 'btn small', '👩‍🏫 先生OK');
+        b.onclick = async () => {
+          if (!confirm(`${r.name}さんの「${r.title}」を、先生OKで「訳だけで練習」合格にしますか？\n（本番のテストに進めるようになります）`)) return;
+          b.disabled = true;
+          try { await api('POST', '/api/admin/reading/practice-pass', { userId: r.user_id, unitId: r.unit_id }); load(); }
+          catch (e) { alert(e.message || '保存できませんでした'); b.disabled = false; }
+        };
+        act.append(b);
+      }
+      tr.append(act);
       pb.append(tr);
     }
-    if (!d.summary.length) { const tr = el('tr'); const td = el('td', 'empty', 'まだ練習の記録はありません'); td.colSpan = 7; tr.append(td); pb.append(tr); }
+    if (!d.summary.length) { const tr = el('tr'); const td = el('td', 'empty', 'まだ練習の記録はありません'); td.colSpan = 8; tr.append(td); pb.append(tr); }
     pt.append(pb); pw.append(pt);
   }
   window.AdminReading = { load };

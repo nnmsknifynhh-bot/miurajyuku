@@ -1052,6 +1052,7 @@ admin.post('/reading/units', requireOwner, (req, res) => { const r = reading.add
 admin.patch('/reading/units/:id', requireOwner, (req, res) => { const r = reading.updateUnit(Number(req.params.id), req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 admin.post('/reading/units/:id/move', requireOwner, (req, res) => { const r = reading.moveUnit(Number(req.params.id), req.body.dir === 'up' ? 'up' : 'down', req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 admin.delete('/reading/units/:id', requireOwner, (req, res) => { if (!reading.deleteUnit(Number(req.params.id), req.user.id)) return bad(res, '単元が見つかりません', 404); res.json({ ok: true }); });
+admin.post('/reading/practice-pass', requireOwner, (req, res) => { const r = reading.teacherPass(Number(req.body.userId), Number(req.body.unitId), req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 admin.patch('/reading/config', requireOwner, (req, res) => { const e = reading.setConfig(req.body || {}, req.user.id); if (e) return bad(res, e); res.json({ ok: true, config: reading.getConfig() }); });
 admin.get('/parents/cheers', requireOwner, (req, res) => res.json({ cheers: parents.cheersList(Math.min(365, Math.max(1, Number(req.query.days) || 60))), moms: parents.momsTree() }));
 admin.get('/ganbari/students', requireOwner, (req, res) => res.json({ students: ganbari.studentSummary() }));
