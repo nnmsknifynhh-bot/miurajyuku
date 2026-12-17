@@ -1,7 +1,7 @@
 // 英語の音読の練習（無料のブラウザの聞き取りで採点）
 // - 単元をえらぶ → 「🎤 読みはじめる」→ 読む → 「読みおわった」
 // - 聞き取れた単語の割合が点数。聞き取れなかった単語は赤。赤い単語のある文は日本語訳を出す
-// - 90点以上・時間内で合格（あとで本番のテストを受けられるようにする）
+// - 合格の条件は「訳だけで練習」と【本番】で同じ：90点以上・時間内・聞き取れなかった単語が本文の0.5割まで（最低2つ）
 // - 「🔊 お手本」は端末の読み上げ（無料）
 (function () {
   const $ = (s) => document.querySelector(s);
@@ -357,8 +357,8 @@
       else { const go = el('button', 'btn rd-big', test ? (r ? '📝 もう一度【本番】' : '📝【本番】を始める') : r ? '🔁 もう一度読む' : '🎤 読みはじめる'); go.type = 'button'; go.disabled = !SR; go.onclick = startRec; btns.append(go); }
       body.append(btns);
       if (!SR) body.append(el('p', 'rd-warn', 'この端末では聞き取りが使えません（Safari か Chrome で開いてください）'));
-      if (test && !st.recording && !r) body.append(el('p', 'muted', `📝【本番】です。日本語訳を見て、英語で言おう。1回ごとに記録されるよ。${PASS}点以上・時間内でクリア！`));
-      if (st.mode === 'jaPractice' && !st.recording && !r) body.append(el('p', 'muted', '本番と同じように、日本語訳だけを見て英語で言おう。終わったら英文と、言えなかった単語が出るよ。'));
+      if (test && !st.recording && !r) body.append(el('p', 'muted', `📝【本番】です。日本語訳を見て、英語で言おう。1回ごとに記録されるよ。合格の条件は「訳だけで練習」と同じ：${PASS}点以上・時間内（${mmss(u.limit)}）・聞き取れなかった単語${maxMissOf(u)}つまで`));
+      if (st.mode === 'jaPractice' && !st.recording && !r) body.append(el('p', 'muted', `【本番】と同じように、日本語訳だけを見て英語で言おう。合格の条件も【本番】と同じ：${PASS}点以上・時間内（${mmss(u.limit)}）・聞き取れなかった単語${maxMissOf(u)}つまで`));
     }
 
     function speakWord(w) {

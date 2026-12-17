@@ -79,7 +79,7 @@
     const wrow = el('div', 'gb-row'); const winputs = {};
     for (const g of d.grades) { const i = el('input'); i.type = 'number'; i.min = 10; i.max = 300; i.value = d.config.wpm[g]; i.style.width = '70px'; winputs[g] = i; const one = el('span', 'gb-row'); one.style.flexWrap = 'nowrap'; one.append(el('span', null, g), i); wrow.append(one); }
     const pi = el('input'); pi.type = 'number'; pi.min = 50; pi.max = 100; pi.value = d.config.passScore; pi.style.width = '80px';
-    const prow = el('div', 'gb-row'); prow.append(el('b', null, '🎯 合格ライン（練習・テスト共通）'), pi, el('span', null, '点以上・時間内'));
+    const prow = el('div', 'gb-row'); prow.append(el('b', null, '🎯 合格ライン（練習・【本番】共通）'), pi, el('span', null, '点以上・時間内'));
     const cdl = el('label', 'gb-row'); const cd = el('input'); cd.type = 'checkbox'; cd.checked = d.config.writingClassDay !== false;
     cdl.append(cd, el('span', null, '📝 ライティングテストは「授業の日」だけ受けられる（生徒ごとの授業の曜日は、ユーザー管理で登録。練習はいつでもOK）'));
     // 授業の日の、テストを受けられる時間（授業の前・後。2つまで）
@@ -92,7 +92,7 @@
     ws.append(wrow, prow, cdl, twrow, wsave);
 
     // ── 本番のテストの結果 ──
-    const ts = section('📝【本番】の結果', `採点は練習と同じ（端末の聞き取り）です。${d.config.passScore}点以上・時間内でクリア（単元ごとに1回：1回目+5／2回目+4／3回目から+3ポイント）。`);
+    const ts = section('📝【本番】の結果', `採点も合格の条件も「訳だけで練習」と同じです（端末の聞き取り・${d.config.passScore}点以上・時間内・聞き取れなかった単語が本文の0.5割まで（最低2つ））。クリアのポイントは（単元ごとに1回：1回目+5／2回目+4／3回目から+3ポイント）。`);
     const tw2 = el('div', 'table-wrap'); ts.append(tw2);
     const tt = el('table', 'logs'); const th2 = el('tr'); ['生徒', '学年', '単元', '回数', 'いちばんよい点', 'クリア', 'ポイント', '最後'].forEach(x => th2.append(el('th', null, x))); tt.append(el('thead')); tt.firstChild.append(th2);
     const tb2 = el('tbody');
@@ -118,7 +118,7 @@
     wt.append(wb); ww.append(wt);
 
     // ── 練習のようす ──
-    const ps = section('🔁 練習のようす', `生徒ごと・単元ごとの練習の回数といちばんよい点数です。「英文で合格」→「訳だけで合格」（${d.config.passScore}点以上・時間内）になると、本番のテストを受けられます。`);
+    const ps = section('🔁 練習のようす', `生徒ごと・単元ごとの練習の回数といちばんよい点数です。「英文で合格」→「訳だけで合格」（${d.config.passScore}点以上・時間内・聞き取れなかった単語が本文の0.5割まで）になると、【本番】を受けられます。`);
     const pw = el('div', 'table-wrap'); ps.append(pw);
     ps.append(el('p', 'hint', '👩‍🏫 先生OK：先生が直接聞いて「言えている」と判断したら、押すと「訳だけで練習」が合格になり、本番のテストに進めます（ポイントは本番で合格したときだけ）。'));
     const pt = el('table', 'logs'); const ph = el('tr'); ['生徒', '学年', '単元', '回数', 'いちばんよい点', '合格', '最後', ''].forEach(x => ph.append(el('th', null, x))); pt.append(el('thead')); pt.firstChild.append(ph);

@@ -178,6 +178,19 @@ test('先生OK：先生が聞いて合格にすると、本番のテストに進
   assert.equal(row.teacherOk, true); assert.equal(row.best, 71);
   assert.equal((await http('POST', '/api/reading/test', { unitId: unit.id, score: 96, seconds: 40, missing: 0 }, m)).data.passed, true, '本番のテストに進める');
 });
+test('合格の条件：「訳だけで練習」と【本番】は同じ（点数・時間・聞き取れなかった単語）', async () => {
+  const owner = (await http('POST', '/api/login', { loginId: 'owner', password: 'ownerpass1' })).cookie;
+  await http('POST', '/api/admin/users', { role: 'student', loginId: 'tsame', displayName: 'tsame', grade: '中3', password: 'password123' }, owner);
+  const m = (await http('POST', '/api/login', { loginId: 'tsame', password: 'password123' })).cookie;
+  const unit = (await http('GET', '/api/reading/units', null, m)).data.units[0];
+  await http('POST', '/api/reading/practice', { unitId: unit.id, score: 95, seconds: 10, jaOnly: true, missing: 0 }, m);
+  const cases = [[90, unit.limit, unit.maxMiss], [89, 10, 0], [100, unit.limit + 1, 0], [100, 10, unit.maxMiss + 1], [95, 10, 1]];
+  for (const [score, seconds, missing] of cases) {
+    const p = (await http('POST', '/api/reading/practice', { unitId: unit.id, score, seconds, jaOnly: true, missing }, m)).data.passed;
+    const t = (await http('POST', '/api/reading/test', { unitId: unit.id, score, seconds, missing }, m)).data.passed;
+    assert.equal(t, p, `${score}点・${seconds}秒・${missing}語`);
+  }
+});
 test('小学生は、自分の学年の単元と中1の単元をえらべる（時間は小学生の語数で計算）', async () => {
   const owner = (await http('POST', '/api/login', { loginId: 'owner', password: 'ownerpass1' })).cookie;
   await http('POST', '/api/admin/users', { role: 'student', loginId: 'es5', displayName: 'es5', grade: '小5', password: 'password123' }, owner);
