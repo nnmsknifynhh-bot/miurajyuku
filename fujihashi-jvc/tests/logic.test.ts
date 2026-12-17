@@ -1064,3 +1064,18 @@ describe('合宿費の余りを返金', () => {
     expect(() => payRefund(d, c, 'm0', '2026-12-14')).toThrow(); // 二重返金しない
   });
 });
+
+describe('返金する人を選ぶ', () => {
+  it('チェックを外した人は返金の人数に入らない', () => {
+    const d = sampleData();
+    const c = mkCamp('冬合宿', '2026-12-12');
+    for (let i = 0; i < 13; i++) c.members.push({ id: `m${i}`, name: `選手${i}`, role: 'player' });
+    d.camps = [c];
+    const p = plRefund(c, 29090, 'player', 1, ['m12']);
+    expect(p.units).toHaveLength(12);
+    expect(p.per).toBe(2424);
+    expect(p.remainder).toBe(2);
+    fxRefund(d, c, 29090, 'player', 1, ['m12']);
+    expect(c.refund!.lines.map((l) => l.memberId)).not.toContain('m12');
+  });
+});

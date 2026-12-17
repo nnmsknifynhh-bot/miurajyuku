@@ -108,9 +108,9 @@ export function clearExtra(d: AppData, c: Camp) {
 }
 
 /** 余りを割った1人（1家庭）あたりの返金額。round 円単位に切り捨て、端数は部費へ */
-export function planRefund(c: Camp, surplus: number, split: CampSplit, round: number) {
-  const units = splitUnits(c, split);
-  if (!units.length) throw new AppError(split === 'player' ? '選手の参加者がいません' : '参加者がいません');
+export function planRefund(c: Camp, surplus: number, split: CampSplit, round: number, exclude: string[] = []) {
+  const units = splitUnits(c, split).filter((u) => !exclude.includes(u.memberId));
+  if (!units.length) throw new AppError('返金する人を選んでください');
   if (!(surplus > 0)) throw new AppError('余りはありません');
   const r = round > 0 ? round : 1;
   const per = Math.floor(surplus / units.length / r) * r;
@@ -120,9 +120,9 @@ export function planRefund(c: Camp, surplus: number, split: CampSplit, round: nu
 }
 
 /** 返金を確定（割り当てを保存）。すでに返金した人がいる場合は変更できない */
-export function fixRefund(d: AppData, c: Camp, surplus: number, split: CampSplit, round: number) {
+export function fixRefund(d: AppData, c: Camp, surplus: number, split: CampSplit, round: number, exclude: string[] = []) {
   if (c.refund?.lines.some((l) => refundTx(d, c, l.memberId))) throw new AppError('すでに返金した人がいるため、割り方を変えられません');
-  const { per, units, total } = planRefund(c, surplus, split, round);
+  const { per, units, total } = planRefund(c, surplus, split, round, exclude);
   c.refund = { split, round, total, lines: units.map((u) => ({ ...u, amount: per })), at: nowIso() };
 }
 

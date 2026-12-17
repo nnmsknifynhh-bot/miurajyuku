@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, Field, NumInput, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import {
-  CAMP_ROLE_LABEL, SPLIT_LABEL, campStats, clearExtra, clearRefund, collectCampExtra, collectCampFee, costTxs, extraTx, feeTx, fixExtra, fixRefund, memberFee, newCamp, payCampCost, payCampRefund, planExtra, planRefund, refundTx,
+  CAMP_ROLE_LABEL, SPLIT_LABEL, campStats, clearExtra, clearRefund, collectCampExtra, collectCampFee, costTxs, extraTx, feeTx, fixExtra, fixRefund, memberFee, newCamp, payCampCost, payCampRefund, planExtra, planRefund, refundTx, splitUnits,
 } from '../lib/camp';
 import { voidTx } from '../lib/ledger';
 import type { AppData, Camp, CampRole, CampSplit } from '../lib/types';
@@ -92,6 +92,8 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   const [rsplit, setRsplit] = useState<CampSplit>('player');
   const [rround, setRround] = useState(1);
   const [showRefund, setShowRefund] = useState(false);
+  const [rex, setRex] = useState<Record<string, boolean>>({}); // 返金しない人
+  const rexList = Object.keys(rex).filter((k) => rex[k]);
   if (!c) return null;
 
   const mut = (fn: (x: Camp, all: AppData) => void, msg?: string) =>
@@ -142,7 +144,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   let rprevErr = '';
   if (showRefund && st.costs > 0 && st.shortage === 0 && st.plannedDiff > 0 && !c.refund) {
     try {
-      const p = planRefund(c, st.plannedDiff, rsplit, rround);
+      const p = planRefund(c, st.plannedDiff, rsplit, rround, rexList);
       rprev = { per: p.per, count: p.units.length, total: p.total, remainder: p.remainder };
     } catch (e) {
       rprevErr = (e as Error).message;
@@ -298,6 +300,15 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
                         {(Object.keys(SPLIT_LABEL) as CampSplit[]).map((k) => <option key={k} value={k}>{SPLIT_LABEL[k]}</option>)}
                       </select>
                     </Field>
+                    <div className="stack" style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 10 }}>
+                      <div><b>返金する人（{splitUnits(c, rsplit).filter((u) => !rex[u.memberId]).length}{unit(rsplit)}）</b><span className="muted" style={{ fontSize: 13 }}>　返金しない人はチェックを外してください</span></div>
+                      {splitUnits(c, rsplit).map((u) => (
+                        <label key={u.memberId} className="check">
+                          <input type="checkbox" checked={!rex[u.memberId]} onChange={(e) => setRex({ ...rex, [u.memberId]: !e.target.checked })} />
+                          <span>{u.label}</span>
+                        </label>
+                      ))}
+                    </div>
                     <Field label="1人（1家庭）あたりの金額の端数">
                       <select value={rround} onChange={(e) => setRround(Number(e.target.value))}>
                         <option value={1}>1円未満を切り捨て</option>
@@ -312,7 +323,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
                       </div>
                     )}
                     {rprevErr && <div className="alert warn" style={{ display: 'block' }}>{rprevErr}</div>}
-                    <button className="btn primary" disabled={!rprev} onClick={() => mut((x, all) => fixRefund(all, x, st.plannedDiff, rsplit, rround), '返金の割り当てを確定しました')}>この割り方で返金を確定</button>
+                    <button className="btn primary" disabled={!rprev} onClick={() => mut((x, all) => fixRefund(all, x, st.plannedDiff, rsplit, rround, rexList), '返金の割り当てを確定しました')}>この割り方で返金を確定</button>
                   </>
                 )}
               </div>
