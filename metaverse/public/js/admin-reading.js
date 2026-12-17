@@ -92,7 +92,7 @@
     ws.append(wrow, prow, cdl, twrow, wsave);
 
     // ── 本番のテストの結果 ──
-    const ts = section('📝 本番のテストの結果', `Microsoft の音声サービスが採点します。${d.config.passScore}点以上・時間内でクリア（単元ごとに1回：1回目+5／2回目+4／3回目から+3ポイント）。採点の準備：${d.speechReady ? '✅ できています' : '⚠️ まだです（Render の Environment に AZURE_SPEECH_KEY と AZURE_SPEECH_REGION を入れてください）'}`);
+    const ts = section('📝【本番】の結果', `採点は練習と同じ（端末の聞き取り）です。${d.config.passScore}点以上・時間内でクリア（単元ごとに1回：1回目+5／2回目+4／3回目から+3ポイント）。`);
     const tw2 = el('div', 'table-wrap'); ts.append(tw2);
     const tt = el('table', 'logs'); const th2 = el('tr'); ['生徒', '学年', '単元', '回数', 'いちばんよい点', 'クリア', 'ポイント', '最後'].forEach(x => th2.append(el('th', null, x))); tt.append(el('thead')); tt.firstChild.append(th2);
     const tb2 = el('tbody');

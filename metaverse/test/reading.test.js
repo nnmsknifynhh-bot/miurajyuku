@@ -84,8 +84,7 @@ test('本番のテスト：練習で合格するまで受けられない。ク�
   assert.equal(units[0].test.passed, true);
   const adm = (await http('GET', '/api/admin/reading', null, owner)).data;
   assert.ok(adm.tests.some(t => t.name === 'tsb' && t.clearedAt === 3 && t.points === 3));
-  assert.equal(adm.speechReady, false, 'キーがないときは準備まだ');
-  assert.equal((await http('GET', '/api/reading/speech-token', null, a)).status, 503);
+  assert.notEqual((await http('GET', '/api/reading/speech-token', null, a)).status, 200, 'Microsoft の合言葉はもうない（本番もブラウザの聞き取りで採点）');
 });
 
 test('ライティング：音読テストに合格した単元だけ。練習で100点 → テスト。大文字・記号もまちがい。1回目+5', async () => {

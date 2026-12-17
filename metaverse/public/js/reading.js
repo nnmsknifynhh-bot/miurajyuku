@@ -158,7 +158,7 @@
       const body = $('#rd-body'); body.textContent = '';
       if (!SR) body.append(el('p', 'rd-warn', 'この端末（ブラウザ）では英語の聞き取りが使えません。iPad・iPhone は Safari、パソコン・Android は Chrome で開いてください。お手本を聞くことはできます。'));
       if (!st.units.length) { body.append(el('p', 'muted', 'まだ練習できる単元がありません。先生が登録するまで待ってね。')); return; }
-      body.append(el('p', 'muted', `①「英文で練習」→ ②「訳だけで練習」（日本語訳だけを見て英語を言う）→ ③ 本番のテスト（訳だけ）。②で${PASS}点以上・時間内を出すと、テストを受けられるよ。`));
+      body.append(el('p', 'muted', `①「英文で練習」→ ②「訳だけで練習」（日本語訳だけを見て英語を言う）→ ③ 📝【本番】（訳だけ）。②で${PASS}点以上・時間内を出すと、【本番】を受けられるよ。`));
       const list = el('div', 'rd-units');
       const staff = getUser().role !== 'student';
       for (const u of st.units) {
@@ -166,17 +166,17 @@
         const showGrade = staff || u.grade !== getUser().grade; // 小学生が中1の単元をえらぶとき、学年を出す
         const left = el('span'); left.append(el('b', null, (showGrade && !staff ? `【${u.grade}】` : '') + u.title), el('small', null, `${staff ? u.grade + '・' : ''}${u.words}語・⏱ ${mmss(u.limit)}`));
         const st2 = el('small', 'rd-status');
-        st2.textContent = u.test.passed ? `🏅 テストクリア（${u.test.best}点）`
-          : u.practice.passed ? `✅ ${u.practice.teacherOk ? '先生OK' : '訳だけで合格'} → テストへ！（クリアで +${u.test.nextPoints}pt）`
+        st2.textContent = u.test.passed ? `🏅 【本番】クリア（${u.test.best}点）`
+          : u.practice.passed ? `✅ ${u.practice.teacherOk ? '先生OK' : '訳だけで合格'} → 【本番】へ！（クリアで +${u.test.nextPoints}pt）`
           : u.practice.enPassed ? `✅ 英文で合格 → 次は「訳だけ」で練習（${u.practice.best != null ? u.practice.best + '点' : 'まだ'}）`
           : u.practice.count ? `英文で練習 ${u.practice.enBest}点（${u.practice.count}回）` : 'はじめて';
         left.append(st2);
         const btns = el('span', 'rd-unit-btns');
         const p = el('button', 'btn small secondary', '🔤 英文で練習'); p.type = 'button'; p.onclick = () => showUnit(u, 'practice');
         const j = el('button', 'btn small secondary', '🇯🇵 訳だけで練習'); j.type = 'button'; j.onclick = () => showUnit(u, 'jaPractice');
-        const t = el('button', 'btn small', '📝 テスト'); t.type = 'button';
+        const t = el('button', 'btn small', '📝【本番】'); t.type = 'button';
         t.disabled = !(u.practice.passed || staff);
-        t.title = t.disabled ? `「訳だけで練習」で${PASS}点以上・時間内を出すと受けられるよ` : '';
+        t.title = t.disabled ? `「訳だけで練習」で${PASS}点以上・時間内を出すと【本番】を受けられるよ` : '';
         t.onclick = () => showUnit(u, 'test');
         btns.append(p, j, t);
         // ✍️ ライティング（音読テストに合格した単元）
@@ -202,8 +202,7 @@
       st.unit = u; st.result = null; st.showJa = false; st.mode = mode;
       act(({ practice: 'rd-practice', jaPractice: 'rd-ja', test: 'rd-test', wPractice: 'w-practice', wTest: 'w-test' })[mode], u.title);
       if (mode === 'wPractice' || mode === 'wTest') { st.wres = null; st.wimg = null; $('#rd-back').hidden = false; $('#rd-title').textContent = (mode === 'wTest' ? '📝 ライティング：' : '✍️ 書く練習：') + u.title; return renderWriting(); }
-      if (mode === 'test') prepareTest(); // iPhone・iPad：ボタンを押したその場でマイクを始めるため、合言葉は先にもらっておく
-      $('#rd-back').hidden = false; $('#rd-title').textContent = ({ test: '📝 テスト：', jaPractice: '🇯🇵 訳だけで練習：', practice: '🔤 英文で練習：' })[mode] + u.title;
+      $('#rd-back').hidden = false; $('#rd-title').textContent = ({ test: '📝【本番】', jaPractice: '🇯🇵 訳だけで練習：', practice: '🔤 英文で練習：' })[mode] + u.title;
       render();
     }
     // ═════ ✍️ ライティング：日本語訳を見てノートに書く → 撮る → 文字を読み取ってくらべる ═════
@@ -335,11 +334,11 @@
         if (test && r.accuracy != null) res.append(el('small', 'rd-sub', `発音の正確さ ${r.accuracy}・なめらかさ ${r.fluency}・読みもれなし ${r.completeness}`));
         if (test && r.heard != null) res.append(el('small', 'rd-sub', `🎧 聞き取った英語：${r.heard || '（なし）'}`));
         const msg = test
-          ? (r.passed ? (r.points ? `🎉 クリア！（${r.attempt}回目） +${r.points}ポイント！` : r.alreadyCleared ? '🎉 クリア！（この単元はもうポイントをもらっているよ）' : '🎉 クリア！') : r.score < PASS ? '下の「言えていない単語」「発音をもう少し」をたしかめてから、もう一度！' : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`)
+          ? (r.passed ? (r.points ? `🎉 クリア！（${r.attempt}回目） +${r.points}ポイント！` : r.alreadyCleared ? '🎉 クリア！（この単元はもうポイントをもらっているよ）' : '🎉 クリア！') : r.score < PASS ? `赤い単語を、お手本を聞いてからもう一度！ ${PASS}点まであと少し` : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`)
           : st.mode === 'practice' ? (r.passed ? '🎉 英文で合格！ 次は「訳だけ」で言えるか練習しよう' : r.score < PASS ? `赤い単語を、お手本を聞いてからもう一度！ ${PASS}点まであと少し` : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`)
-          : (r.passed ? '🎉 訳だけで合格！ 本番のテストを受けられるよ' : r.score < PASS ? `赤い単語を、お手本を聞いてからもう一度！ ${PASS}点まであと少し` : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`);
+          : (r.passed ? '🎉 訳だけで合格！ 【本番】を受けられるよ' : r.score < PASS ? `赤い単語を、お手本を聞いてからもう一度！ ${PASS}点まであと少し` : `点数はOK！ 制限時間（${mmss(u.limit)}）の中で読めるように、もう一度`);
         const missFail = !r.passed && r.missing > maxMissOf(u) && r.score >= PASS && r.seconds <= u.limit;
-        res.append(el('p', null, missFail ? `🔁 再テスト：聞き取れなかった単語が${r.missing}つ（3つ以上は再テスト）。点数はOKなので、赤い単語（the・a なども）をはっきり言おう！` : msg));
+        res.append(el('p', null, missFail ? `🔁 再テスト：聞き取れなかった単語が${r.missing}つ（${maxMissOf(u)}つまでOK）。点数はOKなので、赤い単語（the・a なども）をはっきり言おう！` : msg));
         // 何がいけなかったか：言えていない単語・発音をもう少しの単語
         const words = wordsOf(u.lines.map(l => l.en).join(' '));
         const miss = [], weak = [];
@@ -350,16 +349,15 @@
         if (miss.length || weak.length) res.append(el('small', 'rd-sub', '色のついた単語を押すと、お手本の発音が聞けるよ'));
         body.append(res);
         if (st.mode === 'practice' && r.passed) { const go = el('button', 'btn small', '🇯🇵 訳だけで練習へ'); go.type = 'button'; go.onclick = () => showUnit(u, 'jaPractice'); body.append(go); }
-        if (st.mode === 'jaPractice' && r.passed) { const go = el('button', 'btn small', '📝 本番のテストへ'); go.type = 'button'; go.onclick = () => showUnit(u, 'test'); body.append(go); }
+        if (st.mode === 'jaPractice' && r.passed) { const go = el('button', 'btn small', '📝【本番】へ'); go.type = 'button'; go.onclick = () => showUnit(u, 'test'); body.append(go); }
       }
       const btns = el('div', 'rd-btns');
       if (st.recording) { const stop = el('button', 'btn rd-big', '⏹ 読みおわった'); stop.type = 'button'; stop.onclick = () => finish(); btns.append(stop); }
       else if (st.scoring) { const w = el('button', 'btn rd-big', '採点中…'); w.type = 'button'; w.disabled = true; btns.append(w); }
-      else if (test) { const go = el('button', 'btn rd-big', st.preparing ? '準備中…' : !prep ? '🔄 準備する' : r ? '📝 もう一度テスト' : '📝 テストを始める'); go.type = 'button'; go.disabled = !!st.preparing; go.onclick = startTest; btns.append(go); }
-      else { const go = el('button', 'btn rd-big', r ? '🔁 もう一度読む' : '🎤 読みはじめる'); go.type = 'button'; go.disabled = !SR; go.onclick = startRec; btns.append(go); }
+      else { const go = el('button', 'btn rd-big', test ? (r ? '📝 もう一度【本番】' : '📝【本番】を始める') : r ? '🔁 もう一度読む' : '🎤 読みはじめる'); go.type = 'button'; go.disabled = !SR; go.onclick = startRec; btns.append(go); }
       body.append(btns);
-      if (!SR && !test) body.append(el('p', 'rd-warn', 'この端末では聞き取りが使えません（Safari か Chrome で開いてください）'));
-      if (test && !st.recording && !r) body.append(el('p', 'muted', `日本語訳を見て、英語で言おう。Microsoft の音声サービスが発音を採点します。${PASS}点以上・時間内でクリア！`));
+      if (!SR) body.append(el('p', 'rd-warn', 'この端末では聞き取りが使えません（Safari か Chrome で開いてください）'));
+      if (test && !st.recording && !r) body.append(el('p', 'muted', `📝【本番】です。日本語訳を見て、英語で言おう。1回ごとに記録されるよ。${PASS}点以上・時間内でクリア！`));
       if (st.mode === 'jaPractice' && !st.recording && !r) body.append(el('p', 'muted', '本番と同じように、日本語訳だけを見て英語で言おう。終わったら英文と、言えなかった単語が出るよ。'));
     }
 
@@ -442,13 +440,11 @@
     function stopRec(discard) {
       clearInterval(st.timer);
       const rec = st.rec; st.rec = null; st.recording = false;
-      if (rec && rec.azure) { try { rec.azure.stopContinuousRecognitionAsync(() => rec.azure.close(), () => rec.azure.close()); } catch (e) {} }
-      else if (rec) { try { rec.onend = null; rec.stop(); } catch (e) {} }
+      if (rec) { try { rec.onend = null; rec.stop(); } catch (e) {} }
       if (discard) { st.finals = []; st.alts = []; st.interim = ''; }
     }
     async function finish() {
       if (!st.recording) return;
-      if (st.mode === 'test') return finishTest();
       const end = st.lastAt || Date.now();
       const interimNow = st.interim;
       stopRec(false);
@@ -459,6 +455,7 @@
       st.result = { ...g, seconds, passed, missing };
       st.interim = '';
       render();
+      if (st.mode === 'test') return saveTest(g, seconds, missing);
       if (passed) celebrate(false);
       try {
         const jaOnly = st.mode === 'jaPractice';
@@ -468,169 +465,18 @@
         else { pr.enBest = Math.max(pr.enBest || 0, g.score); if (r.passed) pr.enPassed = true; }
       } catch (e) { toast(e.message); }
     }
-    // ═════ 本番のテスト：Microsoft の発音評価 ═════
-    let sdkLoading = null;
-    function loadSdk() {
-      if (window.SpeechSDK) return Promise.resolve(window.SpeechSDK);
-      if (!sdkLoading) sdkLoading = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/vendor/speech-sdk.js'; sc.onload = () => res(window.SpeechSDK); sc.onerror = () => { sdkLoading = null; rej(new Error('採点のしくみを読みこめませんでした')); }; document.head.append(sc); });
-      return sdkLoading;
-    }
-    let prep = null; // { sdk, tk, at }
-    async function prepareTest() {
-      if (prep && Date.now() - prep.at < 7 * 60e3) return prep;
-      st.preparing = true; if (st.unit) render();
-      try { const [sdk, tk] = await Promise.all([loadSdk(), api('GET', '/api/reading/speech-token')]); prep = { sdk, tk, at: Date.now() }; }
-      catch (e) { prep = null; toast(e.message, 6000); }
-      st.preparing = false; if (st.unit && !st.recording) render();
-      return prep;
-    }
-    function startTest() {
-      if (st.recording || st.preparing || st.scoring) return;
-      if (window.speechSynthesis) speechSynthesis.cancel();
-      if (!prep || Date.now() - prep.at > 7 * 60e3) { prepareTest(); return; } // 準備ができたら、もう一度押してもらう
-      if (window.Mic && Mic.iosPwa() && !Mic.warm) { Mic.warmUpIfNeeded(); return; } // ホーム画面アプリ：先にマイクの許可
-      const { sdk, tk } = prep;
-      const ref = st.unit.lines.map(l => l.en).join(' ');
-      const cfg = sdk.SpeechConfig.fromAuthorizationToken(tk.token, tk.region);
-      cfg.speechRecognitionLanguage = 'en-US';
-      const audio = sdk.AudioConfig.fromDefaultMicrophoneInput();
-      try { audio.setProperty('MICROPHONE-WorkletSourceUrl', '/vendor/speech-processor.js'); } catch (e) {}
-      const pa = new sdk.PronunciationAssessmentConfig(ref, sdk.PronunciationAssessmentGradingSystem.HundredMark, sdk.PronunciationAssessmentGranularity.Word, true);
-      const recog = new sdk.SpeechRecognizer(cfg, audio);
-      pa.applyTo(recog);
-      // ヒント：登録した文の言葉（人の名前など）を、聞き取りに教えておく
+    // 📝【本番】：採点は練習と同じ（ブラウザの聞き取り）。記録・ポイント・花吹雪は本番のテストのまま
+    async function saveTest(g, seconds, missing) {
       try {
-        const pl = sdk.PhraseListGrammar.fromRecognizer(recog);
-        const ws = wordsOf(ref), mask = nameMask(ws);
-        for (const l of st.unit.lines) pl.addPhrase(l.en);
-        let run = [];
-        ws.forEach((w, i) => { if (mask[i]) run.push(w.replace(/[^A-Za-z'-]/g, '')); else { if (run.length) pl.addPhrase(run.join(' ')); run = []; } });
-        if (run.length) pl.addPhrase(run.join(' '));
-      } catch (e) { /* ヒントなしで続ける */ }
-      st.segs = []; st.result = null; st.interim = ''; st.recording = true; st.startAt = Date.now(); st.lastEnd = 0;
-      const myRec = st.rec = { azure: recog };
-      st.heardAny = false;
-      recog.recognizing = (_s, e) => { st.interim = e.result.text || ''; if (st.interim) st.heardAny = true; const live = $('#rd-live'); if (live) live.textContent = `🎧 ${st.interim.slice(-80)}`; };
-      st.heardText = '';
-      recog.recognized = (_s, e) => {
-        if (e.result.reason !== sdk.ResultReason.RecognizedSpeech || !e.result.text) return;
-        st.heardAny = true;
-        st.heardText = (st.heardText + ' ' + e.result.text).trim();
-        // 発音の点：① SDK の読み取り ② 返ってきた JSON ③ どちらもないときは文字だけ（点は文の正確さ）
-        let pa = null, detail = null;
-        try { pa = sdk.PronunciationAssessmentResult.fromResult(e.result); } catch (er) {}
-        try { detail = JSON.parse(e.result.properties.getProperty(sdk.PropertyId.SpeechServiceResponse_JsonResult)); } catch (er) {}
-        const nb = detail && detail.NBest && detail.NBest[0];
-        const segAcc = pa && pa.accuracyScore != null ? pa.accuracyScore : nb && nb.PronunciationAssessment ? nb.PronunciationAssessment.AccuracyScore : null;
-        const segFlu = pa && pa.fluencyScore != null ? pa.fluencyScore : nb && nb.PronunciationAssessment ? nb.PronunciationAssessment.FluencyScore : (nb && nb.FluencyScore) || null;
-        let rawWords = (pa && pa.detailResult && pa.detailResult.Words) || (nb && nb.Words) || [];
-        let words = rawWords.map(w => { const a = w.PronunciationAssessment || {}; return { word: w.Word, acc: a.AccuracyScore != null ? a.AccuracyScore : (w.AccuracyScore != null ? w.AccuracyScore : segAcc != null ? segAcc : 80), err: a.ErrorType || w.ErrorType || 'None' }; });
-        words = words.filter(w => w.err !== 'Omission'); // 読みもれの印は、こちらで数えるのでのぞく
-        if (!words.length) words = e.result.text.split(/\s+/).filter(Boolean).map(t => ({ word: t, acc: segAcc != null ? segAcc : 80, err: 'None' }));
-        st.segs.push({ words, fluency: segFlu != null ? segFlu : 80 });
-        st.lastEnd = (e.result.offset + e.result.duration) / 1e7;
-        const g = scoreTest(); if (g.completeness >= 100) setTimeout(() => { if (st.recording) finish(); }, 900);
-      };
-      recog.canceled = (_s, e) => {
-        if (e.reason !== sdk.CancellationReason.Error || st.rec !== myRec) return;
-        const det = String(e.errorDetails || '');
-        stopRec(true); render();
-        const mic = det.match(/NotAllowedError|NotFoundError|NotReadableError|AbortError|SecurityError|OverconstrainedError|PermissionDeniedError/);
-        if (mic && window.Mic) Mic.explain({ name: mic[0], message: det });
-        else toast('採点につながりませんでした：' + det, 7000);
-      };
-      recog.startContinuousRecognitionAsync(() => {}, (err) => {
-        if (st.rec !== myRec) return;
-        stopRec(true); render();
-        const det = String(err || ''), mic = det.match(/NotAllowedError|NotFoundError|NotReadableError|AbortError|SecurityError|OverconstrainedError|PermissionDeniedError|TypeError/);
-        if (window.Mic) Mic.explain({ name: mic ? mic[0] : (window.Mic.hasGUM() ? 'Error' : 'NoMediaDevices'), message: det });
-        else toast('マイクを使えませんでした。ブラウザでマイクを許可してください', 6000);
-      });
-      clearInterval(st.timer);
-      st.timer = setInterval(() => {
-        const t = $('#rd-timer'); if (!t || !st.recording) return;
-        const sec = (Date.now() - st.startAt) / 1000;
-        t.textContent = `⏱ ${mmss(sec)} / ${mmss(st.unit.limit)}`;
-        t.classList.toggle('over', sec > st.unit.limit);
-        if (sec > st.unit.limit * 2 + 30) finish();
-      }, 250);
-      render();
-    }
-    // 全体の点数：本文の単語と、聞き取った単語（と発音の点）を順番どおりに合わせる
-    // 正確さ＝合った単語の発音の点の平均、読みもれなし＝合った単語の割合、なめらかさ＝文ごとの平均
-    // 総合＝3つを低い順にならべて 0.6・0.2・0.2 の重み（Microsoft のサンプルと同じ計算）
-    // 本番の点数（やさしめ）
-    // - 言い直しOK：同じ単語を何回か言ったら、いちばんよく言えたものを使う（言い直した分は減点しない）
-    // - 単語ごと：発音60点以上なら満点あつかい、40〜59は7割、それより下は4割、言えていなければ0
-    // - 総合 ＝ 単語の点の平均 ×0.9 ＋ なめらかさ ×0.1（なめらかさはほとんど影響しない）
-    function scoreTest() {
-      const words = wordsOf(st.unit.lines.map(l => l.en).join(' '));
-      const P = [], owner = [];
-      words.forEach((w, i) => toks(w).forEach(t => { P.push(t); owner.push(i); }));
-      const H = [];
-      for (const sg of st.segs) for (const w of sg.words) for (const t of toks(w.word)) H.push({ t, acc: w.err === 'Mispronunciation' ? Math.min(w.acc, 59) : w.acc });
-      const n = P.length, m = H.length;
-      const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = P[i] === H[j].t ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      const accOf = new Array(n).fill(null), hitJ = new Array(n).fill(-1);
-      for (let i = 0, j = 0; i < n && j < m;) {
-        if (P[i] === H[j].t) {
-          // 言い直し：近く（前後4語）で同じ単語を言っていたら、いちばんよい発音の点
-          let best = H[j].acc;
-          for (let k = Math.max(0, j - 4); k <= Math.min(m - 1, j + 4); k++) if (H[k].t === P[i]) best = Math.max(best, H[k].acc);
-          accOf[i] = best; hitJ[i] = j; i++; j++;
-        } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
-      }
-      for (const k of nameFill(words, owner, hitJ, m)) accOf[k] = 80; // 名前は、その場所で何か言っていればOK
-      const wAcc = words.map(() => []);
-      accOf.forEach((a, k) => wAcc[owner[k]].push(a));
-      const per = wAcc.map(list => list.some(a => a === null) ? null : list.reduce((x, y) => x + y, 0) / list.length);
-      const matched = per.filter(a => a !== null);
-      const accuracy = matched.length ? Math.round(matched.reduce((x, y) => x + y, 0) / matched.length) : 0;
-      const completeness = words.length ? Math.round(matched.length / words.length * 100) : 0;
-      let fw = 0, fs = 0; for (const sg of st.segs) { fw += sg.words.length; fs += sg.fluency * sg.words.length; }
-      const fluency = fw ? Math.round(fs / fw) : 0;
-      const credit = per.map(a => a === null ? 0 : a >= 60 ? 100 : a >= 40 ? 70 : 40);
-      const wordScore = credit.length ? credit.reduce((x, y) => x + y, 0) / credit.length : 0;
-      const score = Math.min(100, Math.round(wordScore * 0.9 + fluency * 0.1));
-      return { score, accuracy, fluency, completeness, ok: per.map(a => a !== null && a >= 60), acc: per.map(a => a === null ? null : Math.round(a)) };
-    }
-    async function finishTest() {
-      const pressedSec = (Date.now() - st.startAt) / 1000;
-      const rec = st.rec;
-      clearInterval(st.timer); st.recording = false; st.scoring = true; st.rec = null; render();
-      // 最後の部分の採点がとどくのを待ってから計算する
-      await new Promise((res) => {
-        let done = false; const end = () => { if (!done) { done = true; setTimeout(res, 600); } };
-        // セッションが終わったとき（最後の結果のあと）まで待つ。来なければ最大7秒
-        try { rec.azure.sessionStopped = () => end(); } catch (e) {}
-        try { rec.azure.stopContinuousRecognitionAsync(() => { setTimeout(end, 1500); }, () => end()); } catch (e) { end(); }
-        setTimeout(end, 7000);
-      });
-      try { rec.azure.close(); } catch (e) {}
-      st.scoring = false;
-      if (!st.segs.length) { // 声がとどいていない：記録しない（テストの回数にも数えない）
-        st.interim = ''; render();
-        toast(st.heardAny ? '採点の結果がとどきませんでした。もう一度ためしてね' : '声が聞きとれませんでした。マイクを許可しているか、iPad・iPhone の音量・マナーモードではなくマイクの近くで話しているか確かめて、もう一度ためしてね', 8000);
-        return;
-      }
-      const seconds = Math.max(1, Math.round(st.lastEnd || pressedSec));
-      const g = scoreTest();
-      const missing = g.acc.filter(a => a === null).length; // 聞き取れなかった単語（the・a なども）
-      st.result = { ...g, seconds, missing, passed: g.score >= PASS && seconds <= st.unit.limit && missing <= maxMissOf(st.unit), heard: (st.heardText || '').slice(0, 400) };
-      st.interim = '';
-      render();
-      try {
-        const r = await api('POST', '/api/reading/test', { unitId: st.unit.id, score: g.score, accuracy: g.accuracy, fluency: g.fluency, completeness: g.completeness, seconds, missing });
+        const r = await api('POST', '/api/reading/test', { unitId: st.unit.id, score: g.score, seconds, missing });
         Object.assign(st.result, { points: r.points, attempt: r.attempt, alreadyCleared: r.alreadyCleared, passed: r.passed });
         st.unit.test.count++; st.unit.test.best = Math.max(st.unit.test.best || 0, g.score);
         if (r.passed) st.unit.test.passed = true;
         if (r.passed) celebrate(true, r.points ? `🎉 クリア！ +${r.points}ポイント` : '🎉 クリア！');
-        if (r.points) toast(`🏅 テストクリア！ +${r.points}ポイント`, 6000);
+        if (r.points) toast(`🏅 【本番】クリア！ +${r.points}ポイント`, 6000);
         render();
       } catch (e) { toast(e.message); }
     }
-
     return { open, close, _grade: grade };
   }
   window.Reading = { create, grade, toks, celebrate };

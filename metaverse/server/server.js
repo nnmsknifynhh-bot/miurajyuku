@@ -32,7 +32,7 @@ if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PRO
 app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', [
     "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:",
-    "media-src 'self' blob:", `connect-src 'self' ws://${req.headers.host} wss://${req.headers.host} ${livekit.cspSources().join(' ')} ${speechCsp()}`.trim(), "font-src 'self'", "object-src 'none'",
+    "media-src 'self' blob:", `connect-src 'self' ws://${req.headers.host} wss://${req.headers.host} ${livekit.cspSources().join(' ')}`.trim(), "font-src 'self'", "object-src 'none'",
     // 音声の採点（Microsoft）のしくみが、タイマー用の小さな Worker を data: で作る。古い iPad の Safari は、許していないと SecurityError で止まる
     "worker-src 'self' data: blob:", "child-src 'self' data: blob:",
     "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
@@ -75,7 +75,6 @@ function validateName(name) {
   return null;
 }
 // 本番の音読テスト：Microsoft の音声サービスにつなぐ先（キーがあるときだけ）
-const speechCsp = () => { const r = (process.env.AZURE_SPEECH_REGION || '').replace(/[^a-z0-9]/g, ''); return process.env.AZURE_SPEECH_KEY && r ? `wss://${r}.stt.speech.microsoft.com https://${r}.stt.speech.microsoft.com https://${r}.api.cognitive.microsoft.com` : ''; };
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
 // ── 公開用のユーザー情報 ──
@@ -183,21 +182,6 @@ app.post('/api/reading/practice', auth.requireAuth, (req, res) => {
   const r = reading.recordPractice(req.user, Number(req.body.unitId), req.body.score, req.body.seconds, req.body.jaOnly === true, req.body.missing);
   if (r.error) return bad(res, r.error);
   res.json(r);
-});
-// 本番のテスト：Microsoft の発音評価を、生徒の端末から直接使うための短い合言葉（10分）。キーそのものは渡さない
-const SPEECH_KEY = process.env.AZURE_SPEECH_KEY || '', SPEECH_REGION = (process.env.AZURE_SPEECH_REGION || '').replace(/[^a-z0-9]/g, '');
-let speechToken = { value: null, at: 0 };
-app.get('/api/reading/speech-token', auth.requireAuth, async (req, res) => {
-  if (req.user.role === 'parent') return bad(res, '生徒の機能です', 403);
-  if (!SPEECH_KEY || !SPEECH_REGION) return bad(res, '本番のテストの採点の準備がまだできていません（先生に伝えてね）', 503);
-  if (!speechToken.value || Date.now() - speechToken.at > 8 * 60e3) {
-    try {
-      const r = await fetch(`https://${SPEECH_REGION}.api.cognitive.microsoft.com/sts/v1.0/issueToken`, { method: 'POST', headers: { 'Ocp-Apim-Subscription-Key': SPEECH_KEY, 'Content-Length': '0' } });
-      if (!r.ok) throw new Error('status ' + r.status);
-      speechToken = { value: await r.text(), at: Date.now() };
-    } catch (e) { console.error('音声サービスの合言葉をもらえませんでした:', e.message); return bad(res, '採点の準備ができませんでした。少し待ってからもう一度ためしてね', 502); }
-  }
-  res.json({ token: speechToken.value, region: SPEECH_REGION });
 });
 app.post('/api/reading/test', auth.requireAuth, (req, res) => {
   if (req.user.role === 'parent') return bad(res, '生徒の機能です', 403);
@@ -1047,7 +1031,7 @@ admin.patch('/ganbari/config', requireOwner, (req, res) => {
   realtime.refreshAllGanbari();
   res.json({ config: ganbari.getConfig() });
 });
-admin.get('/reading', requireOwner, (req, res) => res.json({ textbooks: prep.textbookList(), units: reading.listUnits(), config: reading.getConfig(), summary: reading.practiceSummary(), tests: reading.testSummary(), writing: writing.summary(), visionReady: writing.visionReady(), grades: ganbari.GRADES, adults: db.prepare("SELECT id, display_name AS name FROM users WHERE role = 'student' AND grade = '大人' AND is_active = 1 ORDER BY display_name").all(), speechReady: !!(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION) }));
+admin.get('/reading', requireOwner, (req, res) => res.json({ textbooks: prep.textbookList(), units: reading.listUnits(), config: reading.getConfig(), summary: reading.practiceSummary(), tests: reading.testSummary(), writing: writing.summary(), visionReady: writing.visionReady(), grades: ganbari.GRADES, adults: db.prepare("SELECT id, display_name AS name FROM users WHERE role = 'student' AND grade = '大人' AND is_active = 1 ORDER BY display_name").all() }));
 admin.post('/reading/units', requireOwner, (req, res) => { const r = reading.addUnit(req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.status(201).json(r); });
 admin.patch('/reading/units/:id', requireOwner, (req, res) => { const r = reading.updateUnit(Number(req.params.id), req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 admin.post('/reading/units/:id/move', requireOwner, (req, res) => { const r = reading.moveUnit(Number(req.params.id), req.body.dir === 'up' ? 'up' : 'down', req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
@@ -1217,10 +1201,6 @@ const LK_DIST = path.join(path.dirname(require.resolve('livekit-client')), '');
 app.get(['/vendor/livekit-client.umd.js', '/vendor/livekit-client.umd.js.map'], (req, res) => {
   res.sendFile(path.join(LK_DIST, path.basename(req.path)), { maxAge: '1d' });
 });
-// Microsoft の音声のブラウザ用ライブラリ（本番の音読テストの採点に使う）
-const SPEECH_DIST = path.join(path.dirname(require.resolve('microsoft-cognitiveservices-speech-sdk/package.json')), 'distrib', 'browser');
-app.get('/vendor/speech-sdk.js', (req, res) => res.sendFile(path.join(SPEECH_DIST, 'microsoft.cognitiveservices.speech.sdk.bundle-min.js'), { maxAge: '1d' }));
-app.get('/vendor/speech-processor.js', (req, res) => res.sendFile(path.join(SPEECH_DIST, 'speech-processor.js'), { maxAge: '1d' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], index: 'index.html' }));
 
 app.use((err, req, res, _next) => {
