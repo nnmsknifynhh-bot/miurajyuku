@@ -10,6 +10,7 @@ import { CATEGORY, FUNDING, prepGroups } from './expense';
 import { compact } from './carParser';
 
 const esc = (v: unknown) => {
+  if (typeof v === 'number') return String(v); // 数値（マイナスも）はそのまま
   const s = String(v ?? '');
   const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // CSV インジェクション対策
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;

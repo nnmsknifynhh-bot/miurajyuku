@@ -125,6 +125,13 @@ const cell = (n: number) => (n ? n : '');
 export interface CashCount { side: Side; amount: number; counts?: Record<number, number>; at: string }
 
 export function itemizedCsv(full: AppData, sides: Side[], from: string, to: string, toCsv: (rows: unknown[][]) => string, cash: CashCount[] = []): string {
+  return toCsv(itemizedTable(full, sides, from, to, cash).rows);
+}
+
+/** 行の種類（Excel で結合・色付けに使う） */
+export type RowKind = 'title' | 'head' | 'head2' | 'open' | 'data' | 'section' | 'total' | 'blank' | 'summary' | 'summary2' | 'cashTitle' | 'cashHead' | 'cash';
+
+export function itemizedTable(full: AppData, sides: Side[], from: string, to: string, cash: CashCount[] = []): { rows: unknown[][]; kinds: RowKind[]; title: string } {
   const all = from <= '0001-01-01';
   const fy = fiscalYearOf(all ? to.slice(0, 4) > '9000' ? new Date().toISOString().slice(0, 10) : to : from, full.settings.fiscalStartMonth);
   const [y1, m] = from.split('-').map(Number);
@@ -139,30 +146,36 @@ export function itemizedCsv(full: AppData, sides: Side[], from: string, to: stri
   const prevM = m === 1 ? 12 : m - 1;
   const openText = all ? '繰越金' : `${prevM}月分繰越金`;
   const out: unknown[][] = [[title, '', '', '', '', '', '', '', '', '先月残高', opening], head, head2, ['', '', '', '', '', '', '', '', '', '', opening, openText]];
+  const kinds: RowKind[] = ['title', 'head', 'head2', 'open'];
+  const push = (k: RowKind, r: unknown[]) => {
+    out.push(r);
+    kinds.push(k);
+  };
   const sums: Record<ItemCol, number> = { in: 0, entry: 0, expedition: 0, social: 0, coachFood: 0, supplies: 0, other: 0 };
   let bal = opening;
   per.forEach((p, i) => {
-    if (sides.length > 1 && i > 0) out.push([`以下${SIDE_LABEL[p.side]}`]);
+    if (sides.length > 1 && i > 0) push('section', [`以下${SIDE_LABEL[p.side]}`]);
     for (const r of p.rows) {
       if (isOpening(r) || r.date > to) continue;
       bal += r.signed;
       sums[r.col] += r.amount;
       const [, mm, dd] = r.date.split('-').map(Number);
-      out.push([r.no, mm, dd, ...ITEM_COLS.map((c) => (c === r.col ? r.amount : '')), bal, r.text]);
+      push('data', [r.no.replace(/No\./g, ''), mm, dd, ...ITEM_COLS.map((c) => (c === r.col ? r.amount : '')), bal, r.text]);
     }
   });
   const outSum = ITEM_COLS.filter((c) => c !== 'in').reduce((a, c) => a + sums[c], 0);
-  out.push(['合計', '', '', ...ITEM_COLS.map((c) => cell(sums[c]) || 0), bal, '']);
-  out.push([]);
-  out.push(['当月項目別出納', '', '', ...ITEM_COLS.map((c) => sums[c]), '出納/月', sums.in - outSum]);
-  out.push(['', '', '', '', '', '', '', '', '', '残高', bal]);
+  push('total', ['合計', '', '', ...ITEM_COLS.map((c) => cell(sums[c]) || 0), bal, '']);
+  push('blank', []);
+  push('summary', ['当月項目別出納', '', '', ...ITEM_COLS.map((c) => sums[c]), '出納/月', sums.in - outSum]);
+  push('summary2', ['', '', '', '', '', '', '', '', '', '残高', bal]);
   // 金種表（現金チェックで数えた枚数）
   for (const c of cash.filter((x) => sides.includes(x.side))) {
-    out.push([]);
+    push('blank', []);
     const at = new Date(c.at);
-    out.push([`金種表（${sides.length > 1 ? SIDE_LABEL[c.side] : ''}${at.getMonth() + 1}月${at.getDate()}日 現金チェック）`, '', '', '金種', '枚数', '金額']);
-    if (c.counts) for (const [k, n] of Object.entries(c.counts).map(([k, n]) => [Number(k), n] as const).sort((a, b) => b[0] - a[0])) if (n) out.push(['', '', '', k, n, k * n]);
-    out.push(['', '', '', '合計', '', c.amount]);
+    push('cashTitle', [`金種表（${sides.length > 1 ? SIDE_LABEL[c.side] : ''}${at.getMonth() + 1}月${at.getDate()}日 現金チェック）`]);
+    push('cashHead', ['', '', '', '金種', '枚数', '金額']);
+    if (c.counts) for (const [k, n] of Object.entries(c.counts).map(([k, n]) => [Number(k), n] as const).sort((a, b) => b[0] - a[0])) if (n) push('cash', ['', '', '', k, n, k * n]);
+    push('cash', ['', '', '', '合計', '', c.amount]);
   }
-  return toCsv(out);
+  return { rows: out, kinds, title };
 }

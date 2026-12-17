@@ -885,7 +885,7 @@ describe('項目別CSV', () => {
     const fare = lines.find((l) => l.includes('遠征交通費'))!;
     expect(fare.startsWith(',11,7,500,')).toBe(true); // 収入 500（2000-1500）、11/7
     const gift = lines.find((l) => l.includes('手土産'))!;
-    expect(gift).toMatch(/^No\.3,11,10,,,,1080,/);
+    expect(gift).toMatch(/^3,11,10,,,,1080,/);
     expect(lines.find((l) => l.startsWith('合計'))).toContain('9420');
   });
   it('男女まとめは「以下男子」で続け、残高は通し', () => {
@@ -1012,5 +1012,24 @@ describe('項目別CSV：部費と入会金を1行にまとめる', () => {
     expect(lines.find((l) => l.includes('12月女子部費'))).toMatch(/^,12,2,13000,/);
     expect(lines.find((l) => l.includes('12月男子部費'))).toMatch(/^,12,2,18000,/);
     expect(lines.find((l) => l.includes('入会金（森 花子、青木 美咲）'))).toMatch(/^,12,2,4000,/);
+  });
+});
+
+import { itemizedXlsx } from '../src/lib/itemizedXlsx';
+describe('項目別Excel', () => {
+  it('タイトルと見出しのセルを結合し、金額は数値で入る', async () => {
+    const full = emptyData();
+    addTx(full, { date: '2026-11-30', counterparty: '前年度', amount: 10000, direction: 'in', category: 'opening', description: '繰越' });
+    addTx(full, { date: '2026-12-05', counterparty: '店', amount: 12000, direction: 'out', category: 'other', description: '備品' });
+    const blob = await itemizedXlsx(full, ['boys'], '2026-12-01', '2026-12-31');
+    const { default: ExcelJS } = await import('exceljs');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await blob.arrayBuffer());
+    const ws = wb.getWorksheet('項目別')!;
+    expect(String(ws.getCell('A1').value)).toContain('令和8年度');
+    expect(ws.getCell('I1').isMerged).toBe(true);
+    expect(ws.getColumn(1).width).toBe(6);
+    const sum = ws.getRow(ws.rowCount - 1).getCell(12).value;
+    expect(sum).toBe(-12000);
   });
 });

@@ -4,8 +4,8 @@ import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui
 import { addTx, balance, CATEGORY_LABEL, currentFiscal, editTx, summarizeByCategory, summarizeByMonth, voidTx } from '../lib/ledger';
 import { receiptNosForTx } from '../lib/receipts';
 import { CATEGORY } from '../lib/expense';
-import { download, ledgerCsv, ledgerCsvCombined, toCsv } from '../lib/csv';
-import { itemizedCsv } from '../lib/itemized';
+import { download, ledgerCsv, ledgerCsvCombined } from '../lib/csv';
+import { itemizedXlsx } from '../lib/itemizedXlsx';
 import { loadHand, saveHand } from '../lib/hand';
 import { cashCheck, DENOMS, type Hint } from '../lib/cashCheck';
 import { SIDE_LABEL } from '../lib/types';
@@ -126,11 +126,11 @@ export function Ledger() {
             </button>
           </div>
           <div className="row" style={{ marginTop: 6 }}>
-            <button className="btn small" onClick={() => download(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.csv`, itemizedCsv(full, [d.side ?? 'boys'], from, to, toCsv, cashCounts()))}>
-              ⬇ 項目別CSV（{SIDE_LABEL[d.side ?? 'boys']}）
+            <button className="btn small" onClick={async () => download(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.xlsx`, await itemizedXlsx(full, [d.side ?? 'boys'], from, to, cashCounts()))}>
+              ⬇ 項目別Excel（{SIDE_LABEL[d.side ?? 'boys']}）
             </button>
-            <button className="btn small" onClick={() => download(`項目別_男女まとめ_${label}.csv`, itemizedCsv(full, ['girls', 'boys'], from, to, toCsv, cashCounts()))}>
-              ⬇ 項目別CSV（男女まとめ）
+            <button className="btn small" onClick={async () => download(`項目別_男女まとめ_${label}.xlsx`, await itemizedXlsx(full, ['girls', 'boys'], from, to, cashCounts()))}>
+              ⬇ 項目別Excel（男女まとめ）
             </button>
           </div>
         </Card>
