@@ -265,7 +265,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
                 if (ok) setCost({ item: '', payee: '', amount: undefined });
               }}
             >
-              支払いを記録（集めた合宿費から）
+              支払いを記録【集金から】
             </button>
             <div className="muted" style={{ fontSize: 13 }}>ここには<b>合宿費から払う物</b>（宿泊費・食事代・ガソリン代・高速代・駐車場代など）を入れます。<b>部費から払う物</b>（大会参加費・懇親会費・手土産・指導者の昼食代・振込手数料など）は、「経費」で「会計から直接支払った」として登録してください。この活動のページの経費の欄に出ます。</div>
           </div>
