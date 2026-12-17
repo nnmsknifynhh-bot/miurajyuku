@@ -70,8 +70,8 @@
           <small class="muted">その時間だけ、保護者は中学生と同じルールで教室・自習室・テストの教室に入れます（10分・1日1回の制限なし）。生徒は入室できません（5分前にお知らせして、時刻になったら退室）。保護者会の日は、生徒の🔥・がんばりサンタの日数・高校生の週の回数がとぎれないようにします。</small>
         </div>
         <div class="gb-box">
-          <b>🗣 面談ブース（ロビーの左下）</b>
-          <small class="muted">ここで許可した保護者・生徒だけが入れます（今日だけ有効・明日には自動で外れます）。先生は「ユーザー」の編集で、担当する教室に「面談ブース」をチェックすると入れます。通話・画面共有は小学生自習室（もとの教室2）と同じで、先生かオーナーが「面談の通話を始める」を押します。面談ブースでは生徒・保護者もマイクで話せます。許可された保護者は、その日は10分の制限がありません。</small>
+          <b>🧑‍🏫 講師室（ロビーの左下）</b>
+          <small class="muted">先生・オーナーはいつでも入れます。先生が入ると、授業の報告（日時・学年・科目）を入れる画面が出ます（🧾 勤怠で確認）。保護者・生徒は、ここで許可した人だけが入れます（今日だけ有効・明日には自動で外れます）。通話・画面共有は小学生自習室（もとの教室2）と同じで、先生かオーナーが「面談の通話を始める」を押します。講師室では生徒・保護者もマイクで話せます。許可された保護者は、その日は10分の制限がありません。</small>
           <div class="gb-row"><select id="md-user"></select><button type="button" class="btn small" id="md-add">許可する</button></div>
           <div id="md-list"></div>
         </div>
@@ -125,6 +125,12 @@
       <label class="field color-field">アバターの色<input id="f-color" type="color" value="#64b5f6"></label>
       <label class="field" id="grade-field">学年（学年の木に使います）<select id="f-grade"></select></label>
       <label class="field" id="hair-field">髪型（先生・オーナー）<select id="f-hair"><option value="">ふつう</option><option value="bob">ボブ</option><option value="long">ロング</option><option value="mash">マッシュ</option><option value="ponytail">ポニーテール</option><option value="bun">おだんご</option><option value="twintail">ツインテール</option><option value="spiky">ツンツン</option><option value="regent">リーゼント</option><option value="mohawk">モヒカン</option><option value="afro">アフロ</option><option value="gold">スーパー金髪ツンツン</option></select></label>
+      <div class="field" id="lesson-field">
+        <span>🧑‍🏫 講師室の授業の報告（ふだんの学年・科目）。先生が講師室に入ったとき、はじめからこの内容が入ります（その日に変えられます）</span>
+        <div class="gb-row"><input id="f-lgrade" list="f-lgrade-list" maxlength="20" placeholder="学年（例：中2）" style="width:150px"><input id="f-lsubject" list="f-lsubject-list" maxlength="20" placeholder="科目（例：英語）" style="width:150px"></div>
+        <datalist id="f-lgrade-list"><option value="小学生"><option value="中1"><option value="中2"><option value="中3"><option value="高1"><option value="高2"><option value="高3"><option value="大人"></datalist>
+        <datalist id="f-lsubject-list"><option value="英語"><option value="数学"><option value="国語"><option value="理科"><option value="社会"><option value="算数"><option value="英会話"></datalist>
+      </div>
       <label class="field" id="school-field">学校名（テスト対策：学校ごとのテストの日・範囲に使います。学校は「🏫 教室の設定」で作ります）<select id="f-school"></select></label>
       <div class="field" id="class-field">
         <span>授業の曜日（塾の教室での授業）。この曜日は、自習しなくても🔥がとぎれません（自習すれば1日に数えます）</span>

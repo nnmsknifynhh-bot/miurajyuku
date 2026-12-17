@@ -138,3 +138,49 @@ test('1日に時間を2つ以上（9:00〜12:00 と 13:00〜16:00）・「日を
   d = (await get()).days.find(x => x.day === '2027-03-07');
   assert.equal(d.slots.length, 1); assert.equal(d.minutes, 120);
 });
+
+test('講師室：先生が授業の報告（日時・学年・科目）→ オーナーが時給を入れて勤怠に入れる・ふだんの学年科目', async () => {
+  // ふだんの学年・科目（ユーザーの編集）
+  assert.equal((await http('PATCH', `/api/admin/users/${haru.id}`, { lesson: { grade: '中2', subject: '英語' } }, owner)).status, 200);
+  const users = (await http('GET', '/api/admin/users', null, owner)).data.users;
+  assert.deepEqual(users.find(u => u.id === haru.id).lesson, { grade: '中2', subject: '英語' });
+  const f = (await http('GET', '/api/me/work/report-form', null, haru.cookie)).data;
+  assert.deepEqual(f.lesson, { grade: '中2', subject: '英語' });
+  assert.equal((await http('GET', '/api/me/work/report-form', null, stu.cookie)).status, 403);
+  // 報告（先の日・学年なしはだめ・重なりはだめ）
+  const day = '2026-11-08'; // 日曜（時間割なし）
+  assert.equal((await http('POST', '/api/me/work/report', { day: '2099-01-01', start: '10:00', end: '12:00', grade: '中2', subject: '英語' }, haru.cookie)).status, 400);
+  assert.equal((await http('POST', '/api/me/work/report', { day, start: '10:00', end: '12:00', grade: '', subject: '英語' }, haru.cookie)).status, 400);
+  const r1 = (await http('POST', '/api/me/work/report', { day, start: '09:00', end: '12:00', grade: '中2', subject: '英語' }, haru.cookie)).data;
+  const r2 = (await http('POST', '/api/me/work/report', { day, start: '13:00', end: '16:00', grade: '中3', subject: '数学' }, haru.cookie)).data;
+  assert.equal((await http('POST', '/api/me/work/report', { day, start: '11:00', end: '14:00', grade: '中3', subject: '数学' }, haru.cookie)).status, 400);
+  assert.equal((await http('POST', '/api/me/work/report', { day, start: '09:00', end: '10:00', grade: '中3', subject: '数学' }, stu.cookie)).status, 400, '生徒は報告できない');
+  const get = async () => (await http('GET', '/api/admin/work?month=2026-11', null, owner)).data.teachers.find(t => t.id === haru.id);
+  let h = await get();
+  assert.equal(h.reports.length, 2); assert.equal(h.reports[0].status, 'pending');
+  assert.equal(h.days.some(d => d.day === day), false, 'まだ勤怠には入らない');
+  // オーナー：時給を入れて勤怠に入れる
+  assert.equal((await http('PUT', `/api/admin/work/report/${r1.id}`, { hourly: 1800 }, haru.cookie)).status, 403);
+  assert.equal((await http('PUT', `/api/admin/work/report/${r1.id}`, { hourly: 1800 }, owner)).status, 200);
+  assert.equal((await http('PUT', `/api/admin/work/report/${r2.id}`, { hourly: 1500 }, owner)).status, 200);
+  h = await get();
+  const d = h.days.find(x => x.day === day);
+  assert.deepEqual(d.slots.map(x => `${x.start}-${x.end}:${x.rate}`), ['09:00-12:00:1800', '13:00-16:00:1500']);
+  assert.equal(d.yen, 3 * 1800 + 3 * 1500);
+  assert.ok(h.reports.every(r => r.status === 'approved'));
+  // 時間割のある日：報告の時間に入れかえ（重なる時間割の時間は報告の時給）
+  const wed = '2026-11-04'; // 水 20:00〜22:00（はると）
+  const r3 = (await http('POST', '/api/me/work/report', { day: wed, start: '20:00', end: '22:30', grade: '中1', subject: '英語' }, haru.cookie)).data;
+  assert.equal((await http('PUT', `/api/admin/work/report/${r3.id}`, { hourly: 2000 }, owner)).status, 200);
+  h = await get();
+  assert.deepEqual(h.days.find(x => x.day === wed).slots.map(x => `${x.start}-${x.end}:${x.rate}`), ['20:00-22:30:2000']);
+  // 入れない（消す）・先生は確認まちの報告だけ消せる
+  const r4 = (await http('POST', '/api/me/work/report', { day: '2026-11-15', start: '10:00', end: '11:00', grade: '中1', subject: '英語' }, haru.cookie)).data;
+  const r5 = (await http('POST', '/api/me/work/report', { day: '2026-11-22', start: '10:00', end: '11:00', grade: '中1', subject: '英語' }, haru.cookie)).data;
+  assert.equal((await http('PUT', `/api/admin/work/report/${r4.id}`, { reject: true }, owner)).status, 200);
+  assert.equal((await http('DELETE', `/api/me/work/report/${r5.id}`, null, haru.cookie)).status, 200);
+  assert.equal((await http('DELETE', `/api/me/work/report/${r1.id}`, null, haru.cookie)).status, 400, '勤怠に入れた報告は消せない');
+  h = await get();
+  assert.equal(h.reports.length, 3);
+  assert.equal(h.days.some(x => x.day === '2026-11-15'), false);
+});

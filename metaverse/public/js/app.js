@@ -321,8 +321,8 @@
       else toast('👪 保護者会はおわりました。ロビーにもどります', 5000);
     });
     socket.on('mendan', ({ allowed }) => {
-      if (allowed) { if (isParent()) { state.mendan = true; visitEndsAt = 0; } toast('🗣 面談ブースに入れるようになりました（ロビーの左下）', 6000); chime(0.15); }
-      else { state.mendan = false; toast('面談ブースの許可がおわりました', 4000); }
+      if (allowed) { if (isParent()) { state.mendan = true; visitEndsAt = 0; } toast('🧑‍🏫 講師室に入れるようになりました（ロビーの左下）', 6000); chime(0.15); }
+      else { state.mendan = false; toast('講師室の許可がおわりました', 4000); }
     });
     socket.on('moms-updated', (m) => { if (state.gb && state.gb.forest) state.gb.forest.moms = m; });
     // 生徒：おうちの人からの「見たよ」スタンプ（次に入ったとき1回だけ）
@@ -541,7 +541,7 @@
     const tick = () => {
       const left = Math.max(0, visitEndsAt - Date.now()), m = Math.floor(left / 60000), s = Math.floor(left / 1000) % 60;
       const chip = $('#visit-chip');
-      if (state.meeting || state.mendan) { chip.hidden = false; chip.textContent = state.meeting ? '👪 保護者会' : '🗣 面談ブースに入れます（左下）'; chip.classList.remove('warn'); return; }
+      if (state.meeting || state.mendan) { chip.hidden = false; chip.textContent = state.meeting ? '👪 保護者会' : '🧑‍🏫 講師室に入れます（左下）'; chip.classList.remove('warn'); return; }
       chip.hidden = !visitEndsAt;
       chip.textContent = `⏳ のこり ${m}:${String(s).padStart(2, '0')}・🔥${(state.me && state.me.streak) || 1}日目`;
       chip.classList.toggle('warn', left < 60000);
@@ -2219,11 +2219,65 @@
     b.append(list);
     const amount = d.confirmed ? d.confirmed.amount : d.amount;
     b.append(el('p', null, `合計 ${d.workDays}日・${Math.floor(d.minutes / 60)}時間${d.minutes % 60 ? (d.minutes % 60) + '分' : ''}　¥${amount.toLocaleString('ja-JP')}${d.confirmed ? '（確定）' : '（見込み）'}`));
+    // 講師室からの授業の報告
+    if (d.reports && d.reports.length) {
+      b.append(el('h3', null, '🧑‍🏫 授業の報告'));
+      const rl = el('div'); rl.style.cssText = 'display:grid;gap:4px;max-height:30vh;overflow:auto';
+      for (const r of d.reports) rl.append(el('div', null, `${Number(r.day.slice(5, 7))}/${Number(r.day.slice(8))}(${r.weekday})　${r.start}〜${r.end}　${r.grade}・${r.subject}　${r.status === 'approved' ? '✅ 勤怠に入りました' : '⏳ オーナーの確認まち'}`));
+      b.append(rl);
+    }
     b.append(el('small', 'muted', 'まちがいがあれば、オーナーに伝えてください。'));
     const close = el('button', 'btn', 'とじる'); close.type = 'button'; close.onclick = () => dlg.close();
-    const a2 = el('div', 'dialog-actions'); a2.append(close); b.append(a2);
+    const rep = el('button', 'btn secondary', '🧑‍🏫 授業の報告を入れる'); rep.type = 'button'; rep.onclick = () => { dlg.close(); openReport(); };
+    const a2 = el('div', 'dialog-actions'); a2.append(rep, close); b.append(a2);
     dlg.append(b); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
   }
+  // 🧑‍🏫 講師室：先生が入ったら、授業の報告（日時・学年・科目）を入れる。ふだんの学年・科目は、ユーザーの編集で決めておける
+  async function openReport(auto) {
+    let f; try { f = await api('GET', '/api/me/work/report-form'); } catch (e) { return toast(e.message); }
+    if (auto && f.reports.length) { toast(`🧑‍🏫 今日の授業の報告：${f.reports.length}件（メニューの「🧾 今月の勤務」から足せます）`, 5000); return; }
+    const old = document.getElementById('report-dialog'); if (old) old.remove();
+    const dlg = el('dialog'); dlg.id = 'report-dialog'; const b = el('div', 'dialog-body');
+    b.append(el('h2', null, '🧑‍🏫 授業の報告'), el('p', 'muted', '今日の授業の日時・学年・科目を入れてください。オーナーが確認して、勤怠に入れます。'));
+    const row = (label, ...xs) => { const r = el('div', 'gb-row'); r.append(el('b', null, label), ...xs); b.append(r); return r; };
+    const di = el('input'); di.type = 'date'; di.value = f.today; di.max = f.today;
+    const nowH = new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 13);
+    const s1 = el('input'); s1.type = 'time'; s1.value = f.start || `${nowH}:00`;
+    const e1 = el('input'); e1.type = 'time'; e1.value = f.end || `${String(Math.min(23, Number(nowH) + 2)).padStart(2, '0')}:00`;
+    row('日付', di); row('時間', s1, el('span', null, '〜'), e1);
+    const dl = (id, vals) => { const l = el('datalist'); l.id = id; vals.forEach(v => l.append(new Option(v, v))); b.append(l); return id; };
+    const gi = el('input'); gi.maxLength = 20; gi.placeholder = '例：中2'; gi.value = f.lesson.grade; gi.setAttribute('list', dl('rp-grades', ['小学生', ...f.grades.filter(g => !/^小/.test(g))]));
+    const si = el('input'); si.maxLength = 20; si.placeholder = '例：英語'; si.value = f.lesson.subject; si.setAttribute('list', dl('rp-subjects', ['英語', '数学', '国語', '理科', '社会', '算数', '英会話']));
+    row('学年', gi); row('科目', si);
+    if (f.reports.length) {
+      b.append(el('small', 'muted', '今日の報告：'));
+      for (const r of f.reports) {
+        const line = el('div', 'gb-row'); line.append(el('span', null, `${r.start}〜${r.end}　${r.grade}・${r.subject}　${r.status === 'approved' ? '✅' : '⏳'}`));
+        if (r.status === 'pending') { const x = el('button', 'btn small secondary', '消す'); x.type = 'button'; x.onclick = async () => { try { await api('DELETE', `/api/me/work/report/${r.id}`); dlg.close(); openReport(); } catch (e) { toast(e.message); } }; line.append(x); }
+        b.append(line);
+      }
+    }
+    const err = el('p', 'error'); err.hidden = true; b.append(err);
+    const acts = el('div', 'dialog-actions');
+    const later = el('button', 'btn secondary', 'あとで'); later.type = 'button'; later.onclick = () => dlg.close();
+    const ok = el('button', 'btn', '報告する'); ok.type = 'button';
+    ok.onclick = async () => {
+      ok.disabled = true;
+      try { await api('POST', '/api/me/work/report', { day: di.value, start: s1.value, end: e1.value, grade: gi.value, subject: si.value }); dlg.close(); toast('🧑‍🏫 授業の報告を送りました。オーナーが確認します', 4000); }
+      catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
+    };
+    acts.append(later, ok); b.append(acts);
+    dlg.append(b); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
+  let lastRoomForReport = null;
+  setInterval(() => {
+    const r = state.me ? state.me.room : null;
+    if (state.user && state.user.role === 'teacher' && r === 'mendan' && lastRoomForReport !== 'mendan') {
+      if (document.querySelector('dialog[open]')) return; // ほかの画面が閉じてから
+      openReport(true);
+    }
+    lastRoomForReport = r;
+  }, 1000);
   $('#menu-notify').onclick = async () => {
     $('#me-menu').hidden = true;
     try { await renderNotify(); $('#notify-dialog').showModal(); } catch (e) { toast(e.message); }

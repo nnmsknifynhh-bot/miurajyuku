@@ -181,6 +181,7 @@
     for (const gname of ['', ...meta.grades, '卒業']) { const o = el('option', null, gname || '（未設定）'); o.value = gname; gsel.append(o); }
     gsel.value = u && u.grade ? u.grade : '';
     $('#f-hair').value = u && u.hair ? u.hair : '';
+    $('#f-lgrade').value = u && u.lesson ? u.lesson.grade : ''; $('#f-lsubject').value = u && u.lesson ? u.lesson.subject : '';
     // 誕生日（月・日）
     const [bm, bd] = u && u.birthday ? u.birthday.split('-') : ['', ''];
     const msel = $('#f-bmonth'), dsel = $('#f-bday'); msel.textContent = ''; dsel.textContent = '';
@@ -221,6 +222,7 @@
   function renderPermFields(role, u) {
     $('#grade-field').hidden = role !== 'student';
     $('#hair-field').hidden = !(editing && (role === 'teacher' || role === 'owner')); // 髪型は、登録したあとの編集で
+    $('#lesson-field').hidden = !(editing && role === 'teacher'); // 講師室の報告の、ふだんの学年・科目
     $('#perms-field').hidden = role === 'parent';
     $('#bday-field').hidden = role !== 'student';
     $('#class-field').hidden = role !== 'student';
@@ -228,9 +230,9 @@
     $('#visit-field').hidden = role !== 'student' || !/^高[123]$/.test(($('#f-grade') || {}).value || '');
     $('#ip-field').hidden = role !== 'student' || (($('#f-grade') || {}).value || '') !== '一般';
     const isOwner = role === 'owner';
-    $('#rooms-field').hidden = role !== 'teacher';
+    $('#rooms-field').hidden = role !== 'teacher' || !meta.rooms.some(r => r.type === 'classroom' && r.id !== 'mendan');
     const rbox = $('#f-rooms'); rbox.textContent = '';
-    for (const r of meta.rooms.filter(r => r.type === 'classroom')) {
+    for (const r of meta.rooms.filter(r => r.type === 'classroom' && r.id !== 'mendan')) { // 講師室は先生ならいつでも入れる
       const lab = el('label');
       const cb = el('input'); cb.type = 'checkbox'; cb.value = r.id; cb.name = 'room';
       cb.checked = u ? u.rooms.includes(r.id) : false;
@@ -265,6 +267,7 @@
     const rooms = [...document.querySelectorAll('#f-rooms input:checked')].map(cb => cb.value);
     const body = { displayName: $('#f-name').value, avatarColor: $('#f-color').value };
     if (editing && (role === 'teacher' || role === 'owner')) body.hair = $('#f-hair').value || null;
+    if (editing && role === 'teacher') body.lesson = { grade: $('#f-lgrade').value, subject: $('#f-lsubject').value };
     if (role === 'student') {
       body.grade = $('#f-grade').value || null;
       const m = $('#f-bmonth').value, d = $('#f-bday').value;
@@ -518,7 +521,7 @@
       try { op = (await api('GET', '/api/admin/settings')).ownerPatrol; } catch (e) {}
       const c3 = el('div', 'room-box');
       c3.append(el('h3', null, '👔 オーナーの見回り（生徒・保護者の画面）'));
-      c3.append(el('div', 'muted', 'オーナーが入室していないとき、生徒・保護者の画面では、オーナーが面談ブースにいて、30分おき（毎時0分・30分）に ろうかの端まで1往復しているように見えます。先生・オーナーの画面には出ません。オーナーが入室すると、本当の位置が見えます。'));
+      c3.append(el('div', 'muted', 'オーナーが入室していないとき、生徒・保護者の画面では、オーナーが講師室にいて、30分おき（毎時0分・30分）に ろうかの端まで1往復しているように見えます。先生・オーナーの画面には出ません。オーナーが入室すると、本当の位置が見えます。'));
       const r3 = el('div', 'cap-row');
       const b3 = el('button', 'btn small' + (op ? ' danger' : ''), op ? 'オフにする' : 'オンにする');
       r3.append(el('b', null, op ? '現在：オン' : '現在：オフ'), b3);
@@ -690,7 +693,7 @@
     if (!confirm('保護者会を取り消し（おわり）ますか？\n入室中の保護者は退室します。')) return;
     try { await api('POST', '/api/admin/parent-meeting', { cancel: true }); toast('保護者会を取り消しました'); loadParentsToday(); } catch (e) { toast(e.message); }
   };
-  // 面談ブースに入れる人
+  // 講師室に入れる人
   async function loadMendan() {
     let d;
     try { d = await api('GET', '/api/admin/mendan'); } catch (e) { return; }
@@ -720,7 +723,7 @@
   $('#md-add').onclick = async () => {
     const id = $('#md-user').value;
     if (!id) return toast('生徒か保護者をえらんでください');
-    try { await api('POST', `/api/admin/mendan/${id}`, { allow: true }); toast('面談ブースに入れるようにしました（今日だけ）'); loadMendan(); } catch (e) { toast(e.message); }
+    try { await api('POST', `/api/admin/mendan/${id}`, { allow: true }); toast('講師室に入れるようにしました（今日だけ）'); loadMendan(); } catch (e) { toast(e.message); }
   };
 
   async function disconnect(u, revoke) {
@@ -736,7 +739,7 @@
     'login.success': 'ログイン', 'login.failed': 'ログイン失敗', 'setup.owner_created': '初期セットアップ',
     'user.created': 'ユーザー作成', 'user.updated': 'ユーザー編集', 'user.sessions_revoked': '強制ログアウト',
     'user.password_changed_self': 'パスワード変更（本人）', 'room.capacity_changed': '定員の変更',
-    'presence.disconnected': '接続の切断', 'settings.study_photos': '見守り写真の設定', 'private.invited': '個別通話の呼び出し', 'private.started': '個別通話を開始', 'private.ended': '個別通話を終了', 'class.started': '授業（通話）を開始', 'class.ended': '授業（通話）を終了', 'presence.disconnected_and_revoked': '切断＋ログアウト', 'parent.meeting_on': '保護者会の予定', 'parent.meeting_off': '保護者会の取り消し', 'mendan.allowed': '面談ブースを許可', 'trial.started': '体験を開始', 'trial.enrolled': '体験から入塾', 'referral.set': '紹介者を登録', 'referral.config': '友だち紹介の設定', 'mendan.removed': '面談ブースの許可を外す',
+    'presence.disconnected': '接続の切断', 'settings.study_photos': '見守り写真の設定', 'private.invited': '個別通話の呼び出し', 'private.started': '個別通話を開始', 'private.ended': '個別通話を終了', 'class.started': '授業（通話）を開始', 'class.ended': '授業（通話）を終了', 'presence.disconnected_and_revoked': '切断＋ログアウト', 'parent.meeting_on': '保護者会の予定', 'parent.meeting_off': '保護者会の取り消し', 'mendan.allowed': '講師室を許可', 'trial.started': '体験を開始', 'trial.enrolled': '体験から入塾', 'referral.set': '紹介者を登録', 'referral.config': '友だち紹介の設定', 'mendan.removed': '講師室の許可を外す',
   };
   async function loadLogs() {
     let logs;

@@ -40,10 +40,9 @@ function can(user, key) {
 // その部屋に入れるか（第2段階のリアルタイム入室でもこの関数で判定する）
 function canEnterRoom(user, room) {
   if (!user || !room) return false;
-  // 面談ブース：オーナーと担当の先生、オーナーがその日に許可した保護者・生徒だけ
+  // 講師室（もとの面談ブース）：オーナーと先生はいつでも。保護者・生徒はオーナーがその日に許可した人だけ
   if (room.id === 'mendan') {
-    if (user.role === 'owner') return true;
-    if (user.role === 'teacher') return can(user, 'enter_classroom') && user.rooms.includes(room.id);
+    if (user.role === 'owner' || user.role === 'teacher') return true;
     return require('./parents').mendanAllowed(user.id);
   }
   if (user.role === 'parent') {

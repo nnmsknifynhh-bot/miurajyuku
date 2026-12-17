@@ -16,6 +16,13 @@ if (!db.prepare('PRAGMA table_info(work_days)').all().some(c => c.name === 'hour
 // 1日に時間を2つ以上（例：9:00〜12:00 と 13:00〜16:00）。[{ start, end, hourly }]。空なら start・end・hourly の1つだけ
 if (!db.prepare('PRAGMA table_info(work_days)').all().some(c => c.name === 'slots')) db.exec('ALTER TABLE work_days ADD COLUMN slots TEXT');
 
+// 🧑‍🏫 講師室：先生が入ったときに入れる授業の報告（日時・学年・科目）。オーナーが時給を入れて勤怠に入れる
+db.exec(`
+CREATE TABLE IF NOT EXISTS work_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, grade TEXT, subject TEXT, status TEXT NOT NULL DEFAULT 'pending', hourly INTEGER, created_at TEXT NOT NULL, decided_at TEXT, decided_by INTEGER);
+CREATE INDEX IF NOT EXISTS idx_work_reports_user ON work_reports(user_id, day);
+CREATE TABLE IF NOT EXISTS work_lesson_defaults (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, grade TEXT, subject TEXT, updated_at TEXT NOT NULL);
+`);
+
 const RE_DAY = /^\d{4}-\d{2}-\d{2}$/, RE_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, RE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 const weekdayOf = (day) => new Date(day + 'T00:00:00Z').getUTCDay();
@@ -72,6 +79,69 @@ function checkSlots(list) {
   for (let i = 1; i < out.length; i++) if (out[i].start < out[i - 1].end) return { error: `時間が重なっています（${out[i - 1].start}〜${out[i - 1].end} と ${out[i].start}〜${out[i].end}）` };
   return { slots: out };
 }
+const cleanTxt = (s, n = 20) => { const v = String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, n); return v || null; };
+/** 先生の「ふだんの学年・科目」（講師室で報告するときに、はじめから入っている） */
+function lessonDefault(userId) {
+  const r = db.prepare('SELECT grade, subject FROM work_lesson_defaults WHERE user_id = ?').get(userId);
+  return r ? { grade: r.grade || '', subject: r.subject || '' } : { grade: '', subject: '' };
+}
+function setLessonDefault(userId, b) {
+  db.prepare('INSERT INTO work_lesson_defaults (user_id, grade, subject, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET grade = excluded.grade, subject = excluded.subject, updated_at = excluded.updated_at')
+    .run(userId, cleanTxt(b && b.grade), cleanTxt(b && b.subject), now());
+}
+const reportView = (r) => ({ id: r.id, day: r.day, weekday: WD[weekdayOf(r.day)], start: r.start, end: r.end, minutes: span(r.start, r.end), grade: r.grade || '', subject: r.subject || '', status: r.status, hourly: r.hourly, createdAt: r.created_at });
+/** 先生が講師室で授業の報告を入れる（日時・学年・科目） */
+function addReport(user, b) {
+  if (!user || user.role !== 'teacher') return { error: '先生だけが報告できます' };
+  const day = String(b.day || '');
+  if (!RE_DAY.test(day)) return { error: '日付が正しくありません' };
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  if (day > today) return { error: '先の日の報告はできません' };
+  if (!RE_HM.test(b.start || '') || !RE_HM.test(b.end || '') || b.start >= b.end) return { error: '時間が正しくありません（例：20:00〜22:00）' };
+  const grade = cleanTxt(b.grade), subject = cleanTxt(b.subject);
+  if (!grade) return { error: '学年を入れてください' };
+  if (!subject) return { error: '科目を入れてください' };
+  if (confirmedOf(day.slice(0, 7), user.id)) return { error: 'この月の勤怠はもう確定しています。オーナーに伝えてください' };
+  for (const r of db.prepare("SELECT start, end FROM work_reports WHERE user_id = ? AND day = ? AND status != 'rejected'").all(user.id, day)) {
+    if (b.start < r.end && r.start < b.end) return { error: `同じ日の ${r.start}〜${r.end} の報告と時間が重なっています` };
+  }
+  const id = db.prepare('INSERT INTO work_reports (user_id, day, start, end, grade, subject, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(user.id, day, b.start, b.end, grade, subject, now()).lastInsertRowid;
+  return { ok: true, id: Number(id) };
+}
+const reportsOf = (userId, month) => db.prepare("SELECT * FROM work_reports WHERE user_id = ? AND day LIKE ? AND status != 'rejected' ORDER BY day, start").all(userId, month + '-%').map(reportView);
+/** 先生：まだ確認されていない自分の報告を消す */
+function deleteMyReport(user, id) {
+  const r = db.prepare('SELECT * FROM work_reports WHERE id = ? AND user_id = ?').get(id, user.id);
+  if (!r) return { error: '報告が見つかりません' };
+  if (r.status !== 'pending') return { error: 'オーナーが確認ずみの報告は消せません' };
+  db.prepare('DELETE FROM work_reports WHERE id = ?').run(id);
+  return { ok: true };
+}
+/**
+ * オーナー：報告をたしかめて、時給を入れて勤怠に入れる（その日の時間に足す。重なる時間は報告の時間に入れかえる）
+ * reject なら、勤怠に入れない
+ */
+function decideReport(id, b, actorId) {
+  const r = db.prepare('SELECT * FROM work_reports WHERE id = ?').get(id);
+  if (!r) return { error: '報告が見つかりません' };
+  const t = teacherRow(r.user_id); if (!t) return { error: '先生が見つかりません' };
+  if (b.reject) {
+    if (r.status === 'approved') return { error: '勤怠に入れた報告です。日付を押して直してください' };
+    db.prepare("UPDATE work_reports SET status = 'rejected', decided_at = ?, decided_by = ? WHERE id = ?").run(now(), actorId, id);
+    audit(actorId, 'work.report_rejected', t.name, { day: r.day });
+    return { ok: true };
+  }
+  const hr = b.hourly === '' || b.hourly == null ? null : Number(b.hourly);
+  if (hr !== null && (!Number.isInteger(hr) || hr < 0 || hr > 100000)) return { error: '時給は0〜100000円の整数にしてください' };
+  const tm = teacherMonth(r.user_id, r.day.slice(0, 7));
+  const d = tm.days.find(x => x.day === r.day);
+  const keep = d && d.slots && (d.status === 'normal' || d.status === 'custom' || d.status === 'extra') ? d.slots.filter(x => !(x.start < r.end && r.start < x.end)) : [];
+  const res = setDay({ userId: r.user_id, day: r.day, status: 'custom', slots: [...keep.map(x => ({ start: x.start, end: x.end, hourly: x.hourly })), { start: r.start, end: r.end, hourly: hr }] }, actorId);
+  if (res.error) return res;
+  db.prepare("UPDATE work_reports SET status = 'approved', hourly = ?, decided_at = ?, decided_by = ? WHERE id = ?").run(hr, now(), actorId, id);
+  audit(actorId, 'work.report_approved', t.name, { day: r.day, start: r.start, end: r.end, hourly: hr });
+  return { ok: true };
+}
 /** ある先生の、ある月の勤務の一覧と計算 */
 function teacherMonth(userId, month) {
   const t = teacherRow(userId); if (!t) return null;
@@ -106,7 +176,7 @@ function teacherMonth(userId, month) {
   const byRate = {}; for (const d of days) for (const p of d.parts) byRate[p.rate] = (byRate[p.rate] || 0) + p.minutes;
   const c = confirmedOf(month, userId);
   return {
-    id: t.id, name: t.name, hourly, schedule: st ? st.schedule : [], days,
+    id: t.id, name: t.name, hourly, schedule: st ? st.schedule : [], days, reports: reportsOf(userId, month), lesson: lessonDefault(userId),
     workDays: days.filter(d => d.minutes > 0).length, minutes, amount: Math.round(days.reduce((a, d) => a + d.parts.reduce((x, p) => x + p.minutes * p.rate, 0), 0) / 60),
     byRate: Object.entries(byRate).map(([rate, m]) => ({ rate: Number(rate), minutes: m })).sort((a, b) => a.rate - b.rate),
     confirmed: c ? { at: c.confirmed_at, minutes: c.minutes, amount: c.amount, hourly: c.hourly } : null,
@@ -225,4 +295,4 @@ function csv(month) {
   } catch (e) { console.error('勤怠の時間割の読みこみに失敗:', e.message); }
 })();
 
-module.exports = { setTeacher, settingOf, teacherMonth, monthView, setDay, setClosed, confirm, csv, daysOfMonth };
+module.exports = { addReport, reportsOf, deleteMyReport, decideReport, lessonDefault, setLessonDefault, setTeacher, settingOf, teacherMonth, monthView, setDay, setClosed, confirm, csv, daysOfMonth };

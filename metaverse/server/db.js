@@ -86,7 +86,7 @@ const ROOM_SEED = [
   { id: 'class2', name: '小学生自習室', type: 'study', sort: 2 }, // 教室2を小学生自習室に（授業・保護者会もできる）
   { id: 'class3', name: '高校生自習室', type: 'study', sort: 3 }, // 教室3を高校生自習室（カフェ風）に改装
   { id: 'study', name: '中学生自習室', type: 'study', sort: 4 },
-  { id: 'mendan', name: '面談ブース', type: 'classroom', sort: 5 }, // ロビーの面談ブース（オーナーが許可した人だけ）
+  { id: 'mendan', name: '講師室', type: 'classroom', sort: 5 }, // ロビーの講師室（もとの面談ブース。先生・オーナーと、オーナーが許可した人）
 ];
 const insertRoom = db.prepare('INSERT OR IGNORE INTO rooms (id, name, type, capacity, max_capacity, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
 for (const r of ROOM_SEED) {
@@ -94,6 +94,8 @@ for (const r of ROOM_SEED) {
   const def = r.type === 'study' ? Math.min(30, max) : max;
   insertRoom.run(r.id, r.name, r.type, def, max, r.sort);
 }
+// 面談ブース → 講師室（名前だけ。1回だけ）
+db.prepare("UPDATE rooms SET name = '講師室' WHERE id = 'mendan' AND name = '面談ブース'").run();
 // すでに「教室1」として保存されているデータを、スピーキング・ライティング教室に切りかえる（1回だけ）
 {
   const r1 = db.prepare("SELECT type FROM rooms WHERE id = 'class1'").get();

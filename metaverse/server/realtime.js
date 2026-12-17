@@ -158,7 +158,7 @@ function broadcastRooms() {
 }
 
 let lastMorningKey = null; // ロビーの朝活の掲示板（変わったときだけ送る）
-const MENDAN_MAX = 3; // 面談ブースに入れるのは、オーナーのほかに3人まで
+const MENDAN_MAX = 3; // 講師室に入れる生徒・保護者は3人まで（先生・オーナーは数えない）
 // 入室チェック：権限と定員
 function entryError(p, roomId) {
   const room = getRoom(roomId);
@@ -170,11 +170,11 @@ function entryError(p, roomId) {
     if (p.user.role === 'student' && room.type === 'study') return room.id === 'class3' ? '高校生自習室は高校生の部屋です' : '高校生は「高校生自習室」で自習してね';
     return p.user.role === 'teacher' ? `${room.name}には入れません（担当の教室ではありません）` : `${room.name}には入れません`;
   }
-  if (roomId === 'mendan') { // 面談ブース：オーナーのほかに3人まで（生徒・保護者・先生あわせて）
-    if (p.user.role === 'owner') return null;
+  if (roomId === 'mendan') { // 講師室：先生・オーナーはいつでも。生徒・保護者は3人まで
+    if (p.user.role === 'owner' || p.user.role === 'teacher') return null;
     let n = 0;
-    for (const o of online.values()) if (o !== p && o.room === 'mendan' && o.user.role !== 'owner') n++;
-    return n >= MENDAN_MAX ? `面談ブースは満員です（オーナーのほかに${MENDAN_MAX}人まで）` : null;
+    for (const o of online.values()) if (o !== p && o.room === 'mendan' && o.user.role !== 'owner' && o.user.role !== 'teacher') n++;
+    return n >= MENDAN_MAX ? `講師室は満員です（生徒・保護者は${MENDAN_MAX}人まで）` : null;
   }
   if (p.user.role === 'student') {
     let n = 0;
@@ -755,7 +755,7 @@ function attach(httpServer) {
       lastTokenAt = Date.now();
       const isTeacher = c.teacherId === p.id;
       const canScreen = isTeacher && can(p.user, 'share_screen');
-      const talk = isTeacher || p.room === 'mendan'; // 面談ブースは全員が話せる（画面共有は先生だけ）
+      const talk = isTeacher || p.room === 'mendan'; // 講師室は全員が話せる（画面共有は先生だけ）
       try {
         const token = await livekit.makeToken({
           userId: p.id, name: p.user.display_name, role: p.user.role, room: livekit.lkRoomName(p.room), mic: talk, screen: canScreen,
@@ -1190,8 +1190,8 @@ function sendPts(p, earning = null) {
 }
 
 // ═════ オーナーの見回り（生徒・保護者の画面だけ） ═════
-// オーナーが入室していないとき、生徒・保護者には「オーナーが面談ブースにいる」ように見せ、
-// 30分おき（毎時0分・30分）に、面談ブース → ろうかの端 → 面談ブース と1往復して見せる。先生・オーナーの画面には出さない
+// オーナーが入室していないとき、生徒・保護者には「オーナーが講師室にいる」ように見せ、
+// 30分おき（毎時0分・30分）に、講師室 → ろうかの端 → 講師室 と1往復して見せる。先生・オーナーの画面には出さない
 const patrolOn = () => getSetting('owner_patrol', process.env.NODE_TEST_CONTEXT ? '0' : '1') === '1'; // 自動テストの中だけは最初オフ
 const PATROL_TILES_PER_SEC = 2.4;
 let patrolRoute = null; // { home, path: [{x,y}], ownerId }
@@ -1336,7 +1336,7 @@ function refreshBirthday(p) {
 // 授業中の教室では、先生が「スタンプ・吹き出しOK」にしているときだけ（個別通話中は別）。それ以外は先生と話しているときだけ
 function studentChatAllowed(p) {
   if (inActiveCall(p)) return true;
-  if (p.room === 'mendan') return true; // 面談ブースでは自由に
+  if (p.room === 'mendan') return true; // 講師室では自由に
   const c = p.room && classes.get(p.room);
   if (c) return !!c.allowChat;
   return talkingWithStaff(p);
@@ -1513,7 +1513,7 @@ function meetingTick() {
 }
 // 管理画面で予定を変えたとき：すぐ反映
 function parentMeetingChanged() { meetingTick(); }
-// 面談ブースの許可が変わったとき
+// 講師室の許可が変わったとき
 function mendanChanged(userId) {
   const p = online.get(Number(userId));
   if (!p) return;
@@ -1521,7 +1521,7 @@ function mendanChanged(userId) {
   if (p.user.role === 'parent' && ok) { parents.recordVisit(p.id); p.visitEndsAt = null; }
   p.socket.emit('mendan', { allowed: ok });
   p.socket.emit('me-updated');
-  if (!ok && p.room === 'mendan') forceOut(p, '面談ブースの許可がなくなったため、ロビーにもどりました');
+  if (!ok && p.room === 'mendan') forceOut(p, '講師室の許可がなくなったため、ロビーにもどりました');
 }
 // 紹介のごほうび（入塾したとき）を、入室中の人に知らせる
 function referralRewarded(r) {

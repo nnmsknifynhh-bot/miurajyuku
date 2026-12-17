@@ -68,7 +68,7 @@
       Object.assign(cs, { room, joinedRoom: roomId, connecting: false, publisher: res.publisher, teacher: !!res.teacher, canScreen: res.canScreen && canShareScreen });
       cs.audioBlocked = !room.canPlaybackAudio;
       if (cs.teacher) await setMic(cs.restoreMic !== false);
-      else if (cs.publisher) await setMic(cs.restoreMic === true); // 面談ブース：生徒・保護者は自分でマイクをONにする
+      else if (cs.publisher) await setMic(cs.restoreMic === true); // 講師室：生徒・保護者は自分でマイクをONにする
       render();
     }
 
@@ -223,7 +223,7 @@
       }
 
       if (cs.room && cs.poor) bar.append(el('span', 'cb-note warn', '⚠️ 通信が不安定です。Wi-Fi の近くへ移動してみてね'));
-      if (cs.room && cs.publisher && !isTeacher) { // 面談ブース：生徒・保護者も話せる
+      if (cs.room && cs.publisher && !isTeacher) { // 講師室：生徒・保護者も話せる
         const mic = el('button', 'cb-btn' + (cs.micOn ? ' on' : ' off'), cs.micOn ? '🎤 マイクON（話せます）' : '🔇 マイクOFF（タップで話す）');
         mic.onclick = () => setMic(!cs.micOn);
         bar.append(mic);

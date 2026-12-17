@@ -661,7 +661,7 @@ admin.get('/meta', (req, res) => {
 admin.get('/users', requireOwner, (req, res) => {
   const ids = db.prepare("SELECT id FROM users ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'teacher' THEN 1 ELSE 2 END, display_name").all();
   const sessionCounts = new Map(db.prepare('SELECT user_id, COUNT(*) AS n FROM sessions WHERE expires_at > ? GROUP BY user_id').all(now()).map(r => [r.user_id, r.n]));
-  res.json({ users: ids.map(({ id }) => { const u = auth.loadUser(id); const ref = referral.referrerOf(id), rn = ref && db.prepare('SELECT display_name AS n, role FROM users WHERE id = ?').get(ref); return { ...publicUser(u), activeSessions: sessionCounts.get(id) || 0, locked: !!auth.isLocked('id:' + u.login_id), referrer: rn ? { id: ref, name: rn.n, role: rn.role } : null }; }) });
+  res.json({ users: ids.map(({ id }) => { const u = auth.loadUser(id); const ref = referral.referrerOf(id), rn = ref && db.prepare('SELECT display_name AS n, role FROM users WHERE id = ?').get(ref); return { ...publicUser(u), lesson: u.role === 'teacher' ? require('./work').lessonDefault(id) : undefined, activeSessions: sessionCounts.get(id) || 0, locked: !!auth.isLocked('id:' + u.login_id), referrer: rn ? { id: ref, name: rn.n, role: rn.role } : null }; }) });
 });
 // ユーザーの削除（もとに戻せない）。オーナーだけ。自分とオーナーは消せない
 // その人の記録（自習時間・ポイント・アイテム・写真・保護者とのつながりなど）もいっしょに消す。先生がした確認の記録などは、先生の名前だけ外して残す
@@ -879,6 +879,10 @@ admin.patch('/users/:id', requireOwner, (req, res) => {
   if (target.role === 'owner' && !isSelf) return bad(res, 'ほかのオーナーは編集できません', 403);
 
   const result = transaction(() => {
+    if (b.lesson !== undefined) { // 先生：講師室の報告に、はじめから入る学年・科目
+      if (target.role !== 'teacher') return '学年・科目は先生だけに設定できます';
+      require('./work').setLessonDefault(id, b.lesson); changes.push('lesson');
+    }
     if (b.hair !== undefined) { // 先生・オーナーの髪型
       if (target.role !== 'teacher' && target.role !== 'owner') return '髪型は先生・オーナーだけに設定できます';
       const styles = ganbari.SHOP.filter(i => i.slot === 'hair').map(i => i.style);
@@ -1192,6 +1196,17 @@ app.get('/api/me/work', auth.requireAuth, (req, res) => {
   const m = String(req.query.month || ''); if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return bad(res, '月が正しくありません');
   res.json(work.teacherMonth(req.user.id, m));
 });
+// 🧑‍🏫 講師室：授業の報告（日時・学年・科目）。オーナーが時給を入れて勤怠に入れる
+app.get('/api/me/work/report-form', auth.requireAuth, (req, res) => {
+  if (req.user.role !== 'teacher') return bad(res, '先生の機能です', 403);
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const tm = work.teacherMonth(req.user.id, today.slice(0, 7));
+  const d = tm && tm.days.find(x => x.day === today && x.start);
+  res.json({ today, lesson: work.lessonDefault(req.user.id), grades: ganbari.GRADES, start: d ? d.start : null, end: d ? d.end : null, reports: (tm ? tm.reports : []).filter(r => r.day === today) });
+});
+app.post('/api/me/work/report', auth.requireAuth, (req, res) => { const r = work.addReport(req.user, req.body || {}); if (r.error) return bad(res, r.error); res.status(201).json(r); });
+app.delete('/api/me/work/report/:id', auth.requireAuth, (req, res) => { const r = work.deleteMyReport(req.user, Number(req.params.id)); if (r.error) return bad(res, r.error); res.json(r); });
+admin.put('/work/report/:id', requireOwner, (req, res) => { const r = work.decideReport(Number(req.params.id), req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 app.use('/api/admin', admin);
 app.use('/api', (req, res) => bad(res, '見つかりません', 404));
 

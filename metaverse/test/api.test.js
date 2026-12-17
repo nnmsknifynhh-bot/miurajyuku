@@ -74,7 +74,7 @@ test('生徒・先生は管理 API を使えない（サーバー側で拒否）
 
 test('入室できる教室：先生は担当教室のみ、生徒は教室と自習室（高校生自習室は高校生だけ・小学生自習室は小学生だけ）', async () => {
   const t = (await teacher('GET', '/api/me')).data.rooms;
-  assert.deepEqual(t.filter(r => r.canEnter).map(r => r.id), ['class1', 'class2', 'class3', 'study'], '先生は担当教室と、自習の部屋（テストの教室・自習室・高校生自習室）');
+  assert.deepEqual(t.filter(r => r.canEnter).map(r => r.id), ['class1', 'class2', 'class3', 'study', 'mendan'], '先生は自習の部屋（テストの教室・自習室・高校生自習室）と講師室');
   const s = (await student('GET', '/api/me')).data.rooms;
   assert.deepEqual(s.filter(r => r.canEnter).map(r => r.id), ['class1', 'study'], '中学生：小学生自習室（class2）には入れない');
 });

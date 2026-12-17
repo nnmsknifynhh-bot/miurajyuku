@@ -129,11 +129,10 @@ test('定員に達した教室には16人目の生徒が入れない（先生は
   await http('PATCH', '/api/admin/rooms/class2', { capacity: 24 }, ownerCookie);
 });
 
-test('先生は担当外の教室に入れない', async () => {
-  // t1 の担当だった教室1はテストの教室になったので、t1 は担当の教室なし（面談ブースも担当外）
-  const ok = await walk(teachers.t1.c, 38, 30); // 面談ブース
-  assert.equal(ok, false);
-  assert.match(teachers.t1.c.rejected.at(-1), /担当/);
+test('先生は講師室（もとの面談ブース）にいつでも入れる', async () => {
+  const ok = await walk(teachers.t1.c, 38, 30); // 講師室
+  assert.equal(ok, true, teachers.t1.c.rejected.join());
+  assert.equal(await walk(teachers.t1.c, 30, 20), true, 'ロビーにもどれる');
   assert.equal(await walk(teachers.t1.c, 5, 4), true, 'テストの教室（自習の部屋）には入れる');
 });
 

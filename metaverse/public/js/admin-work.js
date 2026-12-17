@@ -28,6 +28,8 @@
     nav.append(csv);
     head.append(nav, el('p', 'muted', '先生ごとの時間割（曜日と時間）どおりの勤務が、毎月自動で入ります。休み・代わりの先生・時間がちがう日だけ、日付を押して直してください。月末に「確定」すると、その月の金額が決まります（確定すると直せません。直すときは「確定をとりけす」）。'));
     head.append(el('p', 'wk-total', `この月の合計（全員）：${yen(d.total)}`));
+    const pendAll = d.teachers.reduce((a, t) => a + (t.reports || []).filter(r => r.status === 'pending').length, 0);
+    if (pendAll) head.append(el('p', 'sr-badge warn', `🧑‍🏫 講師室からの授業の報告が ${pendAll}件、確認まちです（先生ごとの欄で時給を入れて「勤怠に入れる」）`));
     root.append(head);
 
     // ── 先生ごと ──
@@ -63,6 +65,38 @@
       set.append(el('small', 'muted', '時間割を変えると、確定していない月の予定が変わります（確定ずみの月はそのまま）。'), sv);
       sec.append(set);
 
+      // 🧑‍🏫 講師室からの授業の報告：時給を入れて「勤怠に入れる」（その日の時間に足す。重なる時間は報告の時間に入れかえ）
+      const reps = t.reports || [];
+      const pend = reps.filter(r => r.status === 'pending');
+      if (reps.length) {
+        const rb = el('div', 'gb-box');
+        rb.append(el('b', null, `🧑‍🏫 講師室からの授業の報告${pend.length ? `（確認まち ${pend.length}件）` : ''}`));
+        const tw = el('div', 'table-wrap'); const tb = el('table', 'logs'); const th = el('tr');
+        ['日付', '時間', '学年', '科目', '時給', ''].forEach(x => th.append(el('th', null, x))); tb.append(el('thead')); tb.firstChild.append(th);
+        const tbody = el('tbody');
+        for (const r of reps) {
+          const tr = el('tr');
+          tr.append(el('td', null, `${md(r.day)}(${r.weekday})`), el('td', null, `${r.start}〜${r.end}`), el('td', null, r.grade), el('td', null, r.subject));
+          const tdR = el('td'), tdA = el('td');
+          if (r.status === 'pending' && !locked) {
+            const dayInfo = t.days.find(x => x.day === r.day);
+            const hi = el('input'); hi.type = 'number'; hi.min = 0; hi.max = 100000; hi.step = 10; hi.style.width = '100px';
+            hi.value = String(dayInfo ? dayInfo.rate : t.hourly || ''); hi.placeholder = '時給';
+            tdR.append(hi, document.createTextNode('円'));
+            const ok = el('button', 'btn small', '✅ 勤怠に入れる'); ok.type = 'button';
+            ok.onclick = () => { if (hi.value === '') return toast('時給を入れてください'); call('PUT', `/api/admin/work/report/${r.id}`, { hourly: Number(hi.value) }, '勤怠に入れました'); };
+            const ng = el('button', 'btn small secondary', '入れない'); ng.type = 'button';
+            ng.onclick = () => { if (confirm(`${md(r.day)} ${r.start}〜${r.end} の報告を、勤怠に入れずに消しますか？`)) call('PUT', `/api/admin/work/report/${r.id}`, { reject: true }, '消しました'); };
+            tdA.append(ok, ng);
+          } else {
+            tdR.append(document.createTextNode(r.hourly != null ? yen(r.hourly) : ''));
+            tdA.append(el('span', 'sr-badge' + (r.status === 'approved' ? ' ok' : ''), r.status === 'approved' ? '✅ 勤怠に入れた' : '⏳ 確認まち（確定ずみの月）'));
+          }
+          tr.append(tdR, tdA); tbody.append(tr);
+        }
+        tb.append(tbody); tw.append(tb); rb.append(tw); sec.append(rb);
+      }
+
       // カレンダー（勤務の日だけ）
       const cal = el('div', 'wk-days');
       const others = d.teachers.filter(x => x.id !== t.id);
@@ -74,6 +108,8 @@
         if (day.status === 'sub') chip.append(el('small', null, `${day.subFor.name}の代わり`));
         if (day.status === 'custom') chip.append(el('small', null, '時間を変更'));
         if (day.status === 'extra') chip.append(el('small', null, '追加'));
+        const subj = reps.filter(r => r.day === day.day && r.status === 'approved').map(r => `${r.grade}・${r.subject}`);
+        if (subj.length) chip.append(el('small', null, '🧑‍🏫 ' + subj.join('・')));
         chip.disabled = locked;
         chip.onclick = () => openDay(t, day, others);
         cal.append(chip);

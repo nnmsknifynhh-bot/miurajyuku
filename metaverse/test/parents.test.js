@@ -218,10 +218,10 @@ test('面談ブース：オーナーが許可した人だけ（今日だけ）�
   const m = await connect(U.mama.cookie);
   assert.ok(m.init && m.init.visit.mendan, m.events.map(e => e.ev).join());
   assert.ok(await walk(m, dx, dy), m.rejected.join());
-  // オーナーのほかに3人まで：3人入っていると、4人目は入れない
+  // 講師室：生徒・保護者は3人まで（先生・オーナーは数えない）：3人入っていると、4人目は入れない
   m.s.disconnect(); await sleep(100);
   const online = require('../server/realtime.js')._online;
-  const fakes = [-1, -2, -3].map(id => ({ id, user: { role: id === -1 ? 'teacher' : 'student' }, room: 'mendan', x: 0, y: 0, socket: { emit() {} } }));
+  const fakes = [-1, -2, -3, -4].map(id => ({ id, user: { role: id === -4 ? 'teacher' : 'student' }, room: 'mendan', x: 0, y: 0, socket: { emit() {} } }));
   fakes.forEach(f => online.set(f.id, f));
   const m2 = await connect(U.mama.cookie);
   assert.equal(await walk(m2, dx, dy), false);
