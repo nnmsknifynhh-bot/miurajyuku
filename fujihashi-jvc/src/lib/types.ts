@@ -225,6 +225,7 @@ export interface Camp {
   feeParent: number | null;
   members: CampMember[];
   extra?: CampExtra; // 不足分の追加集金（確定した割り当て）
+  refund?: CampExtra; // 余りの返金（確定した割り当て。total は返金の合計、端数は部費へ）
   closedAt?: string; // 精算を締めた日
   notes?: string;
   createdAt: string;

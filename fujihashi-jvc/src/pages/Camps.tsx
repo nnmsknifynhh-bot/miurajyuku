@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, Field, NumInput, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import {
-  CAMP_ROLE_LABEL, SPLIT_LABEL, campStats, clearExtra, collectCampExtra, collectCampFee, costTxs, extraTx, feeTx, fixExtra, memberFee, newCamp, payCampCost, planExtra,
+  CAMP_ROLE_LABEL, SPLIT_LABEL, campStats, clearExtra, clearRefund, collectCampExtra, collectCampFee, costTxs, extraTx, feeTx, fixExtra, fixRefund, memberFee, newCamp, payCampCost, payCampRefund, planExtra, planRefund, refundTx,
 } from '../lib/camp';
 import { voidTx } from '../lib/ledger';
 import type { AppData, Camp, CampRole, CampSplit } from '../lib/types';
@@ -22,7 +22,7 @@ export function Camps() {
       <TopBar title="合宿" back="/days" right={<button className="btn small primary" onClick={add}>＋ 合宿</button>} />
       <main>
         <div className="alert info" style={{ display: 'block' }}>
-          合宿費をみんなから集め、宿泊費などを支払います。<b>余ったら部費へ</b>、<b>足りなければみんなから追加で集めます</b>（部費からは出しません）。
+          合宿費をみんなから集め、宿泊費などを支払います。<b>余ったら返金（端数は部費へ）または部費へ</b>、<b>足りなければみんなから追加で集めます</b>。部費から払う物（大会参加費・手土産など）は「経費」で登録します。
         </div>
         {camps.length === 0 ? (
           <Card title="合宿はまだありません"><button className="btn primary" onClick={add}>＋ 合宿を作成</button></Card>
@@ -89,6 +89,9 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   const [cost, setCost] = useState({ item: '', payee: '', amount: undefined as number | undefined });
   const [split, setSplit] = useState<CampSplit>('person');
   const [round, setRound] = useState(10);
+  const [rsplit, setRsplit] = useState<CampSplit>('player');
+  const [rround, setRround] = useState(1);
+  const [showRefund, setShowRefund] = useState(false);
   if (!c) return null;
 
   const mut = (fn: (x: Camp, all: AppData) => void, msg?: string) =>
@@ -134,6 +137,18 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
       previewErr = (e as Error).message;
     }
   }
+
+  let rprev: { per: number; count: number; total: number; remainder: number } | null = null;
+  let rprevErr = '';
+  if (showRefund && st.costs > 0 && st.shortage === 0 && st.plannedDiff > 0 && !c.refund) {
+    try {
+      const p = planRefund(c, st.plannedDiff, rsplit, rround);
+      rprev = { per: p.per, count: p.units.length, total: p.total, remainder: p.remainder };
+    } catch (e) {
+      rprevErr = (e as Error).message;
+    }
+  }
+  const unit = (sp: CampSplit) => (sp === 'household' ? '家庭' : '人');
 
   return (
     <>
@@ -252,6 +267,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
             >
               支払いを記録（会計の現金から）
             </button>
+            <div className="muted" style={{ fontSize: 13 }}>ここには<b>合宿費から払う物</b>（宿泊費・食事代・ガソリン代・高速代・駐車場代など）を入れます。<b>部費から払う物</b>（大会参加費・懇親会費・手土産・指導者の昼食代・振込手数料など）は、「経費」で「会計から直接支払った」として登録してください。この活動のページの経費の欄に出ます。</div>
           </div>
         </Card>
 
@@ -263,11 +279,71 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
                 {c.extra && <tr><td>追加で集めた分</td><td className="num">{yen(st.extraCollected)}<span className="muted">（予定 {yen(st.extraExpected)}）</span></td></tr>}
                 <tr><td>支払い</td><td className="num">{st.costs ? "−" : ""}{yen(st.costs)}</td></tr>
                 <tr><td><b>差額（全員から集め終わったとき）</b></td><td className="num"><b>{st.plannedDiff >= 0 ? '' : '−'}{yen(Math.abs(st.plannedDiff))}</b></td></tr>
+                {c.refund && <tr><td>返金</td><td className="num">−{yen(c.refund.total)}<span className="muted">（済 {yen(st.refunded)}）</span></td></tr>}
+                {c.refund && <tr><td><b>部費へ</b></td><td className="num"><b>{yen(st.toClub)}</b></td></tr>}
               </tbody>
             </table>
             {st.costs === 0 && <div className="muted">支払いを記録すると、余りか不足かを計算します。</div>}
-            {st.costs > 0 && st.shortage === 0 && st.plannedDiff > 0 && (
-              <div className="alert ok" style={{ display: 'block' }}>余り <b>{yen(st.plannedDiff)}</b> → <b>部費へ</b>（現金はそのまま会計に残ります）</div>
+            {st.costs > 0 && st.shortage === 0 && st.plannedDiff > 0 && !c.refund && (
+              <div className="stack">
+                <div className="alert ok" style={{ display: 'block' }}>
+                  余り <b>{yen(st.plannedDiff)}</b>
+                  {showRefund ? ' → みんなに返金します（端数は部費へ）' : <> → <b>部費へ</b>（現金はそのまま会計に残ります）</>}
+                </div>
+                <Seg value={showRefund ? 'r' : 'c'} options={[['c', '全額 部費へ'], ['r', 'みんなに返金する']]} onChange={(v) => setShowRefund(v === 'r')} />
+                {showRefund && (
+                  <>
+                    <Field label="返金の割り方">
+                      <select value={rsplit} onChange={(e) => setRsplit(e.target.value as CampSplit)}>
+                        {(Object.keys(SPLIT_LABEL) as CampSplit[]).map((k) => <option key={k} value={k}>{SPLIT_LABEL[k]}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="1人（1家庭）あたりの金額の端数">
+                      <select value={rround} onChange={(e) => setRround(Number(e.target.value))}>
+                        <option value={1}>1円未満を切り捨て</option>
+                        <option value={10}>10円未満を切り捨て</option>
+                        <option value={100}>100円未満を切り捨て</option>
+                      </select>
+                    </Field>
+                    {rprev && (
+                      <div className="alert info" style={{ display: 'block' }}>
+                        {yen(st.plannedDiff)} ÷ {rprev.count}{unit(rsplit)} → <b>1{unit(rsplit)} {yen(rprev.per)} を返金</b>（合計 {yen(rprev.total)}）
+                        {rprev.remainder > 0 && <>・端数 <b>{yen(rprev.remainder)}</b> → 部費へ</>}
+                      </div>
+                    )}
+                    {rprevErr && <div className="alert warn" style={{ display: 'block' }}>{rprevErr}</div>}
+                    <button className="btn primary" disabled={!rprev} onClick={() => mut((x, all) => fixRefund(all, x, st.plannedDiff, rsplit, rround), '返金の割り当てを確定しました')}>この割り方で返金を確定</button>
+                  </>
+                )}
+              </div>
+            )}
+            {c.refund && (
+              <div className="stack">
+                <div className="alert info" style={{ display: 'block' }}>
+                  返金：{SPLIT_LABEL[c.refund.split]}・1{unit(c.refund.split)} {yen(c.refund.lines[0]?.amount ?? 0)}（合計 {yen(c.refund.total)}）
+                  {st.toClub > 0 && <>・端数 <b>{yen(st.toClub)}</b> → 部費へ</>}
+                </div>
+                {st.plannedDiff !== c.refund.total + st.toClub && <div className="alert warn" style={{ display: 'block' }}>確定したあとで支払いや集金が変わりました。返金の前なら「割り方をやり直す」で計算し直してください。</div>}
+                {st.plannedDiff < c.refund.total && <div className="alert bad" style={{ display: 'block' }}>返金の合計が余り（{yen(Math.max(0, st.plannedDiff))}）より多くなっています。「割り方をやり直す」で計算し直してください。</div>}
+                <ul className="list">
+                  {c.refund.lines.map((l) => {
+                    const t = refundTx(d, c, l.memberId);
+                    return (
+                      <li key={l.memberId} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <div style={{ flex: 1 }}>{l.label}</div>
+                        <b>{yen(l.amount)}</b>
+                        {t ? (
+                          <button className="chip ok" onClick={() => cancelTx(t.id, `${l.label}への返金`)}>✓ 返金 {fmtDate(t.date)}</button>
+                        ) : (
+                          <button className="btn small ok" onClick={() => update((x) => void payCampRefund(x, x.camps!.find((y) => y.id === c.id)!, l.memberId, date), `${yen(l.amount)} 返金しました`)}>返金した</button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="muted" style={{ fontSize: 13 }}>返金 {yen(st.refunded)} ／ {yen(c.refund.total)}。押し間違えたときは「✓ 返金」を押すと取り消せます。</div>
+                <button className="btn small" onClick={() => mut((x, all) => clearRefund(all, x), '返金の割り当てを取り消しました')}>割り方をやり直す</button>
+              </div>
             )}
             {st.costs > 0 && st.plannedDiff === 0 && <div className="alert ok" style={{ display: 'block' }}>過不足なし（全員から集め終わると、ちょうど0円になります）</div>}
             {st.shortage > 0 && !c.extra && (

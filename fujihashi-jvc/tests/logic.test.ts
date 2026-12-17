@@ -1033,3 +1033,34 @@ describe('項目別Excel', () => {
     expect(sum).toBe(-12000);
   });
 });
+
+import { campStats as cStats, fixRefund as fxRefund, payCampRefund as payRefund, planRefund as plRefund, payCampCost as payCost, collectCampFee as colFee, newCamp as mkCamp, costTxs as cCosts } from '../src/lib/camp';
+describe('合宿費の余りを返金', () => {
+  const setup = () => {
+    const d = sampleData();
+    const c = mkCamp('冬合宿', '2026-12-12');
+    c.feePlayer = 15000;
+    for (let i = 0; i < 12; i++) c.members.push({ id: `m${i}`, name: `選手${i}`, role: 'player' });
+    d.camps = [...(d.camps ?? []), c];
+    for (const m of c.members) colFee(d, c, m.id, '2026-12-01');
+    payCost(d, c, { date: '2026-12-13', payee: 'ホテル', item: '宿泊費', amount: 150910 });
+    return { d, c };
+  };
+  it('余り29,090円を12人で割ると1人2,424円、端数2円は部費へ', () => {
+    const { d, c } = setup();
+    expect(cStats(d, c).plannedDiff).toBe(29090);
+    const p = plRefund(c, 29090, 'player', 1);
+    expect(p.per).toBe(2424);
+    expect(p.remainder).toBe(2);
+    fxRefund(d, c, 29090, 'player', 1);
+    const before = balance(d);
+    for (const l of c.refund!.lines) payRefund(d, c, l.memberId, '2026-12-14');
+    const st = cStats(d, c);
+    expect(st.refunded).toBe(29088);
+    expect(st.toClub).toBe(2);
+    expect(st.costs).toBe(150910); // 返金は支払いに数えない
+    expect(cCosts(d, c)).toHaveLength(1);
+    expect(before - balance(d)).toBe(29088);
+    expect(() => payRefund(d, c, 'm0', '2026-12-14')).toThrow(); // 二重返金しない
+  });
+});

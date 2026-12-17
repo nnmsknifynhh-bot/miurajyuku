@@ -11,14 +11,16 @@ export function newCamp(name = '', startDate = today()): Camp {
   return { id: uid('camp_'), name, startDate, feePlayer: null, feeParent: null, members: [], createdAt: nowIso() };
 }
 
-const key = (c: Camp, kind: 'm' | 'x' | 'c', id: string) => `camp:${c.id}:${kind}:${id}`;
+const key = (c: Camp, kind: 'm' | 'x' | 'c' | 'r', id: string) => `camp:${c.id}:${kind}:${id}`;
 const txOf = (d: AppData, k: string) => activeTxs(d).find((t) => t.sourceKey === k);
 
 export const campTxs = (d: AppData, c: Camp): Tx[] => activeTxs(d).filter((t) => t.related?.kind === 'camp' && t.related.id === c.id);
 export const memberFee = (c: Camp, m: CampMember): number | null => m.amount ?? (m.role === 'player' ? c.feePlayer : c.feeParent);
 export const feeTx = (d: AppData, c: Camp, m: CampMember) => txOf(d, key(c, 'm', m.id));
 export const extraTx = (d: AppData, c: Camp, memberId: string) => txOf(d, key(c, 'x', memberId));
-export const costTxs = (d: AppData, c: Camp) => campTxs(d, c).filter((t) => t.direction === 'out').sort((a, b) => a.date.localeCompare(b.date));
+export const refundTx = (d: AppData, c: Camp, memberId: string) => txOf(d, key(c, 'r', memberId));
+const isRefund = (t: Tx) => !!t.related?.subId?.startsWith('r:');
+export const costTxs = (d: AppData, c: Camp) => campTxs(d, c).filter((t) => t.direction === 'out' && !isRefund(t)).sort((a, b) => a.date.localeCompare(b.date));
 const label = (c: Camp) => `${fmtDate(c.startDate)} ${c.name || '合宿'}`;
 
 export function collectCampFee(d: AppData, c: Camp, memberId: string, date = today()) {
@@ -60,9 +62,12 @@ export function campStats(d: AppData, c: Camp) {
   const extraCollected = c.extra?.lines.reduce((a, l) => a + (extraTx(d, c, l.memberId)?.amount ?? 0), 0) ?? 0;
   const costs = costTxs(d, c).reduce((a, t) => a + t.amount, 0);
   const income = campTxs(d, c).filter((t) => t.direction === 'in').reduce((a, t) => a + t.amount, 0);
-  const diff = income - costs; // 実際の現金の差（＋なら余り）
+  const refunded = campTxs(d, c).filter(isRefund).reduce((a, t) => a + t.amount, 0);
+  const diff = income - costs; // 実際の現金の差（＋なら余り。返金前）
   const plannedDiff = expected + extraExpected - costs; // 全員から集め終わったときの差
-  return { expected, collected, unknown, extraExpected, extraCollected, costs, income, diff, plannedDiff, shortage: Math.max(0, costs - expected - extraExpected) };
+  const refundTotal = c.refund?.total ?? 0;
+  const toClub = Math.max(0, plannedDiff - refundTotal); // 部費へ入る分（返金の端数など）
+  return { expected, collected, unknown, extraExpected, extraCollected, costs, income, diff, plannedDiff, refunded, refundTotal, toClub, shortage: Math.max(0, costs - expected - extraExpected) };
 }
 
 /** 不足分を割る単位（家庭ごとは代表1人＝保護者がいれば保護者） */
@@ -100,4 +105,34 @@ export function fixExtra(d: AppData, c: Camp, shortage: number, split: CampSplit
 export function clearExtra(d: AppData, c: Camp) {
   if (c.extra?.lines.some((l) => extraTx(d, c, l.memberId))) throw new AppError('追加集金をすでに受け取った人がいるため、取り消せません（先に出納帳で取り消してください）');
   delete c.extra;
+}
+
+/** 余りを割った1人（1家庭）あたりの返金額。round 円単位に切り捨て、端数は部費へ */
+export function planRefund(c: Camp, surplus: number, split: CampSplit, round: number) {
+  const units = splitUnits(c, split);
+  if (!units.length) throw new AppError(split === 'player' ? '選手の参加者がいません' : '参加者がいません');
+  if (!(surplus > 0)) throw new AppError('余りはありません');
+  const r = round > 0 ? round : 1;
+  const per = Math.floor(surplus / units.length / r) * r;
+  if (per <= 0) throw new AppError('余りが少ないため、1人あたりの返金が0円になります（全額 部費へ）');
+  const total = per * units.length;
+  return { per, units, total, remainder: surplus - total };
+}
+
+/** 返金を確定（割り当てを保存）。すでに返金した人がいる場合は変更できない */
+export function fixRefund(d: AppData, c: Camp, surplus: number, split: CampSplit, round: number) {
+  if (c.refund?.lines.some((l) => refundTx(d, c, l.memberId))) throw new AppError('すでに返金した人がいるため、割り方を変えられません');
+  const { per, units, total } = planRefund(c, surplus, split, round);
+  c.refund = { split, round, total, lines: units.map((u) => ({ ...u, amount: per })), at: nowIso() };
+}
+
+export function clearRefund(d: AppData, c: Camp) {
+  if (c.refund?.lines.some((l) => refundTx(d, c, l.memberId))) throw new AppError('すでに返金した人がいるため、取り消せません（先に「✓ 返金」を押して取り消してください）');
+  delete c.refund;
+}
+
+export function payCampRefund(d: AppData, c: Camp, memberId: string, date = today()) {
+  const line = c.refund?.lines.find((l) => l.memberId === memberId);
+  if (!line) throw new AppError('返金の対象ではありません');
+  return addTx(d, { date, counterparty: line.label, amount: line.amount, direction: 'out', category: 'camp', description: `${label(c)} 合宿費の余りを返金`, related: { kind: 'camp', id: c.id, subId: `r:${memberId}` }, sourceKey: key(c, 'r', memberId) });
 }

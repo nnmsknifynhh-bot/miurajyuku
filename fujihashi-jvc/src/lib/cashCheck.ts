@@ -121,6 +121,8 @@ export function pendingCandidates(d: AppData, t = today()): Candidate[] {
     const st = campStats(d, c);
     const rest = st.expected - st.collected + st.extraExpected - st.extraCollected;
     if (rest > 0) out.push({ dir: 'in', group: '合宿費', label: `${c.name}（未集金の合計）`, amount: rest, link: '#/days' });
+    const rrest = (c.refund?.total ?? 0) - st.refunded;
+    if (rrest > 0) out.push({ dir: 'out', group: '合宿費の返金', label: `${c.name}（未返金の合計）`, amount: rrest, link: '#/days' });
   }
   return out;
 }
