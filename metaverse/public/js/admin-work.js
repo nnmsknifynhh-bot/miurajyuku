@@ -70,7 +70,7 @@
         const chip = el('button', 'wk-day st-' + day.status); chip.type = 'button';
         const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : `${day.start}〜${day.end}`;
         chip.append(el('b', null, `${md(day.day)}(${day.weekday})${day.holiday ? '㊗' : ''}`), el('span', null, what));
-        if (day.minutes && t.byRate && t.byRate.length > 1) chip.append(el('small', null, yen(day.rate)));
+        if (day.minutes && t.byRate && (t.byRate.length > 1 || day.hourlySet)) chip.append(el('small', null, (day.parts && day.parts.length > 1 ? day.parts.map(p => yen(p.rate)).join('／') : yen(day.rate)) + (day.hourlySet ? '（手入力）' : '')));
         if (day.status === 'sub') chip.append(el('small', null, `${day.subFor.name}の代わり`));
         if (day.status === 'custom') chip.append(el('small', null, '時間を変更'));
         if (day.status === 'extra') chip.append(el('small', null, '追加'));
@@ -84,9 +84,10 @@
         const add = el('div', 'gb-row wk-add');
         const di = el('input'); di.type = 'date'; di.min = month + '-01'; di.max = month + '-31';
         const s1 = el('input'); s1.type = 'time'; s1.value = '20:00'; const e1 = el('input'); e1.type = 'time'; e1.value = '22:00';
+        const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.placeholder = `時給（空＝${t.hourly}円）`; hr.style.width = '150px';
         const ab = el('button', 'btn small secondary', '＋ 日を足す'); ab.type = 'button';
-        ab.onclick = () => { if (!di.value) return toast('日付をえらんでください'); call('PUT', '/api/admin/work/day', { userId: t.id, day: di.value, status: 'extra', start: s1.value, end: e1.value }, '足しました'); };
-        add.append(di, s1, el('span', null, '〜'), e1, ab); sec.append(add);
+        ab.onclick = () => { if (!di.value) return toast('日付をえらんでください'); call('PUT', '/api/admin/work/day', { userId: t.id, day: di.value, status: 'extra', start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }, '足しました'); };
+        add.append(di, s1, el('span', null, '〜'), e1, hr, ab); sec.append(add);
       }
 
       // 合計と確定
@@ -131,9 +132,15 @@
       const subRow = el('div', 'gb-row'); const ss = el('select'); ss.append(new Option('代わりの先生なし', ''));
       others.forEach(o => ss.append(new Option(`代わり：${o.name}先生`, String(o.id)))); ss.value = day.sub ? String(day.sub.id) : '';
       if (day.scheduled.length) { subRow.append(ss); b.append(subRow); }
-      const rC = opt('custom', '時間を変える');
-      const tr = el('div', 'gb-row'); const s1 = el('input'); s1.type = 'time'; s1.value = day.start || (day.scheduled[0] || '20:00〜').slice(0, 5); const e1 = el('input'); e1.type = 'time'; e1.value = day.end || (day.scheduled[0] || '〜22:00').slice(-5);
+      const rC = opt('custom', '時間・時給を変える');
+      const tr = el('div', 'gb-row'); const s1 = el('input'); s1.type = 'time'; s1.value = day.start || (day.scheduled[0] || '20:00〜').slice(0, 5); const e1 = el('input'); e1.type = 'time'; e1.value = day.end || (day.scheduled[day.scheduled.length - 1] || '〜22:00').slice(-5);
       tr.append(s1, el('span', null, '〜'), e1); b.append(tr);
+      // その日だけの時給（授業によって時給がちがうとき）。空なら、いつもの時給
+      const hrRow = el('div', 'gb-row'); const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.style.width = '140px';
+      hr.placeholder = `空＝${day.rate}円`; hr.value = day.hourlySet ? String(day.rate) : '';
+      hrRow.append(el('span', null, '時給'), hr, el('span', null, '円'), el('small', 'muted', '（この日だけ。代わりの先生にも使えます）')); b.append(hrRow);
+      const toCustom = () => { if (rN && rN.checked) rC.checked = true; };
+      s1.oninput = toCustom; e1.oninput = toCustom; hr.oninput = toCustom;
       ({ normal: rN, off: rO, custom: rC }[cur] || rO).checked = true;
       if (day.status === 'sub') b.append(el('small', 'muted', `${day.subFor.name}先生の代わりの日です。休みにすると、この代わりは消えます（${day.subFor.name}先生の休みはそのまま）。`));
       const acts = el('div', 'dialog-actions');
@@ -143,8 +150,8 @@
         const v = (b.querySelector('input[name=wk-st]:checked') || {}).value;
         let body = { userId: t.id, day: day.day, status: v };
         if (v === 'off' && !day.scheduled.length) body = { userId: t.id, day: day.day, status: 'normal' }; // 予定のない日：記録を消す
-        if (v === 'off' && day.scheduled.length && ss.value) body.subId = Number(ss.value);
-        if (v === 'custom') Object.assign(body, { start: s1.value, end: e1.value });
+        if (v === 'off' && day.scheduled.length && ss.value) Object.assign(body, { subId: Number(ss.value), hourly: hr.value === '' ? null : Number(hr.value) });
+        if (v === 'custom') Object.assign(body, { start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) });
         dlg.close(); await call('PUT', '/api/admin/work/day', body, '保存しました');
       };
       acts.append(cancel, ok); b.append(acts); dlg.append(b);

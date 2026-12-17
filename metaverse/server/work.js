@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS work_days (user_id INTEGER NOT NULL REFERENCES users(
 CREATE TABLE IF NOT EXISTS work_closed (day TEXT PRIMARY KEY, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS work_months (month TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, minutes INTEGER NOT NULL, amount INTEGER NOT NULL, hourly INTEGER NOT NULL, detail TEXT NOT NULL, confirmed_at TEXT NOT NULL, by_user INTEGER, PRIMARY KEY (month, user_id));
 `);
+// その日だけの時給（手入力。空ならいつもの時給）
+if (!db.prepare('PRAGMA table_info(work_days)').all().some(c => c.name === 'hourly')) db.exec('ALTER TABLE work_days ADD COLUMN hourly INTEGER');
 
 const RE_DAY = /^\d{4}-\d{2}-\d{2}$/, RE_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/, RE_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
@@ -65,21 +67,27 @@ function teacherMonth(userId, month) {
     const sch = scheduledOn(st, day), r = rows.get(day);
     if (!sch.length && !r) continue;
     const base = { day, weekday: WD[weekdayOf(day)], holiday: isHoliday(day), scheduled: sch.map(s => `${s.start}〜${s.end}`), rate: rateOn(st, day) };
-    if (r && r.status === 'off') { days.push({ ...base, status: 'off', minutes: 0, sub: subsFor.has(day) ? { id: subsFor.get(day), name: name(subsFor.get(day)) } : null }); continue; }
+    // parts：時給ごとの時間（同じ日に時給のちがう時間割があれば、分けて計算する）
+    const one = (rate, minutes) => ({ rate, parts: minutes ? [{ rate, minutes }] : [] });
+    if (r && r.status === 'off') { days.push({ ...base, status: 'off', minutes: 0, parts: [], sub: subsFor.has(day) ? { id: subsFor.get(day), name: name(subsFor.get(day)) } : null }); continue; }
     if (r && (r.status === 'custom' || r.status === 'extra' || r.status === 'sub')) {
-      days.push({ ...base, status: r.status, start: r.start, end: r.end, minutes: span(r.start, r.end), subFor: r.sub_for ? { id: r.sub_for, name: name(r.sub_for) } : null });
+      const m = span(r.start, r.end), rate = r.hourly != null ? r.hourly : base.rate;
+      days.push({ ...base, ...one(rate, m), status: r.status, start: r.start, end: r.end, minutes: m, hourlySet: r.hourly != null, subFor: r.sub_for ? { id: r.sub_for, name: name(r.sub_for) } : null });
       continue;
     }
-    if (closed.has(day)) { days.push({ ...base, status: 'closed', minutes: 0 }); continue; }
-    days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0) });
+    if (closed.has(day)) { days.push({ ...base, status: 'closed', minutes: 0, parts: [] }); continue; }
+    const pm = new Map(); for (const s of sch) { const rt = s.hourly != null ? s.hourly : st.hourly; pm.set(rt, (pm.get(rt) || 0) + span(s.start, s.end)); }
+    const parts = [...pm].map(([rate, minutes]) => ({ rate, minutes }));
+    days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0), parts, rate: parts.length ? parts[0].rate : base.rate });
   }
+  for (const d of days) d.yen = Math.round(d.parts.reduce((a, p) => a + p.minutes * p.rate, 0) / 60);
   const minutes = days.reduce((a, d) => a + d.minutes, 0), hourly = st ? st.hourly : 0;
-  // 時給ごとの時間（曜日で時給がちがうとき、内訳を出す）
-  const byRate = {}; for (const d of days) if (d.minutes) byRate[d.rate] = (byRate[d.rate] || 0) + d.minutes;
+  // 時給ごとの時間（曜日・時間割・手入力で時給がちがうとき、内訳を出す）
+  const byRate = {}; for (const d of days) for (const p of d.parts) byRate[p.rate] = (byRate[p.rate] || 0) + p.minutes;
   const c = confirmedOf(month, userId);
   return {
     id: t.id, name: t.name, hourly, schedule: st ? st.schedule : [], days,
-    workDays: days.filter(d => d.minutes > 0).length, minutes, amount: Math.round(days.reduce((a, d) => a + d.minutes * d.rate, 0) / 60),
+    workDays: days.filter(d => d.minutes > 0).length, minutes, amount: Math.round(days.reduce((a, d) => a + d.parts.reduce((x, p) => x + p.minutes * p.rate, 0), 0) / 60),
     byRate: Object.entries(byRate).map(([rate, m]) => ({ rate: Number(rate), minutes: m })).sort((a, b) => a.rate - b.rate),
     confirmed: c ? { at: c.confirmed_at, minutes: c.minutes, amount: c.amount, hourly: c.hourly } : null,
   };
@@ -109,7 +117,10 @@ function setDay(b, actorId) {
     }
     db.prepare('DELETE FROM work_days WHERE sub_for = ? AND day = ?').run(userId, day); return null;
   };
-  const put = (uid, status, s, e, subFor) => db.prepare('INSERT INTO work_days (user_id, day, status, start, end, sub_for, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET status = excluded.status, start = excluded.start, end = excluded.end, sub_for = excluded.sub_for, updated_at = excluded.updated_at').run(uid, day, status, s, e, subFor, now());
+  const put = (uid, status, s, e, subFor, hr = null) => db.prepare('INSERT INTO work_days (user_id, day, status, start, end, sub_for, updated_at, hourly) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, day) DO UPDATE SET status = excluded.status, start = excluded.start, end = excluded.end, sub_for = excluded.sub_for, updated_at = excluded.updated_at, hourly = excluded.hourly').run(uid, day, status, s, e, subFor, now(), hr);
+  // その日だけの時給（空なら、いつもの時給）
+  const hr = b.hourly === '' || b.hourly == null ? null : Number(b.hourly);
+  if (hr !== null && (!Number.isInteger(hr) || hr < 0 || hr > 100000)) return { error: '時給は0〜100000円の整数にしてください' };
   const status = String(b.status || '');
   if (status === 'normal') {
     const e = clearSub(); if (e) return { error: e };
@@ -128,13 +139,13 @@ function setDay(b, actorId) {
     }
     const e = clearSub(); if (e) return { error: e };
     put(userId, 'off', null, null, null);
-    if (sub) put(sub.id, 'sub', s, en, userId);
+    if (sub) put(sub.id, 'sub', s, en, userId, hr);
   } else if (status === 'custom' || status === 'extra') {
     if (!RE_HM.test(b.start || '') || !RE_HM.test(b.end || '') || b.start >= b.end) return { error: '時間が正しくありません（例：20:00〜22:30）' };
     const e = clearSub(); if (e) return { error: e };
-    put(userId, sch.length ? 'custom' : 'extra', b.start, b.end, null);
+    put(userId, sch.length ? 'custom' : 'extra', b.start, b.end, null, hr);
   } else return { error: '何に直すかえらんでください' };
-  audit(actorId, 'work.day', t.name, { day, status, subId: b.subId || null });
+  audit(actorId, 'work.day', t.name, { day, status, subId: b.subId || null, hourly: hr });
   return { ok: true };
 }
 /** 休校の日（全員お休み）をつける・はずす */
@@ -164,7 +175,7 @@ function csv(month) {
   const lines = [['先生', '日付', '曜日', '内容', '開始', '終了', '時間', '時給', '金額'].map(q).join(',')];
   const label = { normal: '勤務', custom: '勤務（時間を変更）', extra: '勤務（追加）', sub: '代わり', off: '休み', closed: '休校' };
   for (const t of v.teachers) {
-    for (const d of t.days) lines.push([t.name, d.day, d.weekday, label[d.status] + (d.subFor ? `（${d.subFor.name}先生の代わり）` : d.sub ? `（代わり：${d.sub.name}先生）` : ''), d.start || '', d.end || '', hm(d.minutes), d.rate, d.minutes ? Math.round(d.minutes * d.rate / 60) + '円' : ''].map(q).join(','));
+    for (const d of t.days) lines.push([t.name, d.day, d.weekday, label[d.status] + (d.subFor ? `（${d.subFor.name}先生の代わり）` : d.sub ? `（代わり：${d.sub.name}先生）` : ''), d.start || '', d.end || '', hm(d.minutes), d.parts.length > 1 ? d.parts.map(p => `${p.rate}×${hm(p.minutes)}`).join('＋') : d.rate, d.minutes ? d.yen + '円' : ''].map(q).join(','));
     lines.push([t.name, '合計', '', `${t.workDays}日`, '', '', hm(t.minutes), '', `${t.confirmed ? t.confirmed.amount : t.amount}円${t.confirmed ? '（確定）' : ''}`].map(q).join(','));
   }
   return { csv: '﻿' + lines.join('\r\n') + '\r\n' };

@@ -91,3 +91,29 @@ test('曜日で時給がちがう：水は1,800円・木は2,000円', async () =
   const h2 = (await http('GET', '/api/admin/work?month=2027-01', null, owner)).data.teachers.find(t => t.id === haru.id);
   assert.equal(h2.amount, 4 * 2 * 1800 + 4 * 2 * 2000 + 2000);
 });
+
+test('その日だけの時給を手入力できる・同じ日に時給のちがう時間割は分けて計算', async () => {
+  // あいじゅ先生：水は 20:00〜22:00（1,800円）＋ 22:00〜23:00（1,300円）、火は 20:00〜22:00（ふだんの1,400円）
+  assert.equal((await http('PUT', `/api/admin/work/teacher/${aiju.id}`, { hourly: 1400, schedule: [{ days: [3], start: '20:00', end: '22:00', hourly: 1800 }, { days: [3], start: '22:00', end: '23:00', hourly: 1300 }, { days: [2], start: '20:00', end: '22:00' }] }, owner)).status, 200);
+  const M2 = '2027-02'; // 火 2・9・16・23、水 3・10・17・24
+  const get = async () => (await http('GET', '/api/admin/work?month=' + M2, null, owner)).data.teachers.find(t => t.id === aiju.id);
+  let a = await get();
+  const wed = a.days.find(d => d.day === '2027-02-03');
+  assert.deepEqual(wed.parts, [{ rate: 1800, minutes: 120 }, { rate: 1300, minutes: 60 }]);
+  assert.equal(wed.yen, 1800 * 2 + 1300);
+  assert.equal(a.amount, 4 * 2 * 1400 + 4 * (3600 + 1300));
+  // 2/9（火）だけ時給2,500円（手入力）・2/7（日）に時給1,000円で日を足す
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-02-09', status: 'custom', start: '20:00', end: '22:00', hourly: 2500 }, owner)).status, 200);
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-02-07', status: 'extra', start: '09:00', end: '12:00', hourly: 1000 }, owner)).status, 200);
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-02-14', status: 'extra', start: '09:00', end: '12:00', hourly: -1 }, owner)).status, 400);
+  a = await get();
+  const d9 = a.days.find(d => d.day === '2027-02-09');
+  assert.equal(d9.rate, 2500); assert.equal(d9.hourlySet, true);
+  assert.equal(a.amount, 3 * 2 * 1400 + 2 * 2500 + 3 * 1000 + 4 * (3600 + 1300));
+  // 空にもどすと、いつもの時給
+  await http('PUT', '/api/admin/work/day', { userId: aiju.id, day: '2027-02-09', status: 'custom', start: '20:00', end: '22:00', hourly: '' }, owner);
+  a = await get();
+  assert.equal(a.days.find(d => d.day === '2027-02-09').rate, 1400);
+  const csv = (await fetch(`${base}/api/admin/work/csv?month=${M2}`, { headers: { Cookie: owner } }).then(r => r.text()));
+  assert.ok(csv.includes('1800×2:00＋1300×1:00'), 'CSV に内訳');
+});
