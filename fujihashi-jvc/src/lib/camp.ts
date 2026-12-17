@@ -1,7 +1,8 @@
 // 合宿の会計。集金・支払いの状態は出納帳の取引（sourceKey）から求める。
 // 出納帳で取り消すと、自動で未集金・未払いに戻る。
-import type { AppData, Camp, CampMember, CampSplit, Tx } from './types';
-import { activeTxs, addTx, AppError } from './ledger';
+import type { AppData, Camp, CampMember, CampSplit, ExpenseCategory, Tx } from './types';
+import { activeTxs, addTx, AppError, voidTx } from './ledger';
+import { settleSelfPaid } from './expense';
 import { fmtDate, nowIso, today, uid } from './util';
 
 export const SPLIT_LABEL: Record<CampSplit, string> = { person: '参加者全員で割る', household: '家庭ごとに割る', player: '選手だけで割る' };
@@ -135,4 +136,25 @@ export function payCampRefund(d: AppData, c: Camp, memberId: string, date = toda
   const line = c.refund?.lines.find((l) => l.memberId === memberId);
   if (!line) throw new AppError('返金の対象ではありません');
   return addTx(d, { date, counterparty: line.label, amount: line.amount, direction: 'out', category: 'camp', description: `${label(c)} 合宿費の余りを返金`, related: { kind: 'camp', id: c.id, subId: `r:${memberId}` }, sourceKey: key(c, 'r', memberId) });
+}
+
+/** 合宿のページで「部費から」払った物（経費として登録。合宿の収支・返金の計算には入れない） */
+export const clubCosts = (d: AppData, c: Camp) => d.expenses.filter((e) => e.campId === c.id).sort((a, b) => a.date.localeCompare(b.date) || (a.receiptNo ?? 0) - (b.receiptNo ?? 0));
+
+export function addClubCost(d: AppData, c: Camp, n: { date: string; purchaser: string; items: string; category: ExpenseCategory; amount: number; receiptNo?: number }) {
+  if (!n.items.trim()) throw new AppError('内容を入力してください（例: 大会参加費）');
+  if (!(n.amount > 0)) throw new AppError('金額を入力してください');
+  let dayId: string | undefined;
+  let activityId: string | undefined;
+  for (const day of d.days) for (const a of day.activities) if (a.campId === c.id) { dayId = day.id; activityId = a.id; }
+  const id = uid('ex_');
+  d.expenses.push({ id, date: n.date, purchaser: n.purchaser.trim() || n.items.trim(), items: n.items.trim(), category: n.category, amount: Math.round(n.amount), funding: 'direct', dayId, activityId, campId: c.id, receiptIds: [], receiptNo: n.receiptNo, review: [], createdAt: nowIso() });
+  return settleSelfPaid(d, id, n.date);
+}
+
+export function removeClubCost(d: AppData, expenseId: string) {
+  const e = d.expenses.find((x) => x.id === expenseId);
+  if (!e) throw new AppError('支払いが見つかりません');
+  if (e.settleTxId && d.txs.some((t) => t.id === e.settleTxId && !t.voided)) voidTx(d, e.settleTxId, '合宿の部費からの支払いを取り消し');
+  d.expenses = d.expenses.filter((x) => x.id !== expenseId);
 }

@@ -189,6 +189,7 @@ export interface Expense {
   funding: Funding;
   dayId?: ID; // 関連する活動日（備品は無くても可）
   activityId?: ID; // 関連する活動（チーム）
+  campId?: ID; // 合宿のページで「部費から」として登録した支払い
   receiptIds: ID[]; // 暗号化保存した画像
   receiptGroup?: ID; // 1枚のレシートを分類ごとに分けて登録したときの共通ID
   receiptNo?: number; // レシート番号（ノートに貼る番号と同じ。年度ごと）

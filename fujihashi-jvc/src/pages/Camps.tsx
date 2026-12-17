@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, Field, NumInput, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import {
-  CAMP_ROLE_LABEL, SPLIT_LABEL, campStats, clearExtra, clearRefund, collectCampExtra, collectCampFee, costTxs, extraTx, feeTx, fixExtra, fixRefund, memberFee, newCamp, payCampCost, payCampRefund, planExtra, planRefund, refundTx, splitUnits,
+  CAMP_ROLE_LABEL, SPLIT_LABEL, campStats, clearExtra, clearRefund, collectCampExtra, collectCampFee, costTxs, extraTx, feeTx, fixExtra, fixRefund, memberFee, newCamp, payCampCost, payCampRefund, planExtra, planRefund, refundTx, splitUnits, clubCosts, addClubCost, removeClubCost,
 } from '../lib/camp';
 import { voidTx } from '../lib/ledger';
 import type { AppData, Camp, CampRole, CampSplit } from '../lib/types';
 import { fmtDate, today, uid, yen } from '../lib/util';
+import { CATEGORY } from '../lib/expense';
+import { nextReceiptNo } from '../lib/receipts';
+import type { ExpenseCategory } from '../lib/types';
 
 /** 合宿の一覧 */
 export function Camps() {
@@ -22,7 +25,7 @@ export function Camps() {
       <TopBar title="合宿" back="/days" right={<button className="btn small primary" onClick={add}>＋ 合宿</button>} />
       <main>
         <div className="alert info" style={{ display: 'block' }}>
-          合宿費をみんなから集め、宿泊費などを支払います。<b>余ったら返金（端数は部費へ）または部費へ</b>、<b>足りなければみんなから追加で集めます</b>。部費から払う物（大会参加費・手土産など）は「経費」で登録します。
+          合宿費をみんなから集め、宿泊費などを支払います。<b>余ったら返金（端数は部費へ）または部費へ</b>、<b>足りなければみんなから追加で集めます</b>。部費から払う物（大会参加費・手土産など）は【部費から】の欄に入れます。
         </div>
         {camps.length === 0 ? (
           <Card title="合宿はまだありません"><button className="btn primary" onClick={add}>＋ 合宿を作成</button></Card>
@@ -87,6 +90,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   const [pick, setPick] = useState<Record<string, boolean>>({});
   const [nm, setNm] = useState({ name: '', role: 'player' as CampRole, household: '' });
   const [cost, setCost] = useState({ item: '', payee: '', amount: undefined as number | undefined });
+  const [club, setClub] = useState({ items: '', purchaser: '', category: 'entry' as ExpenseCategory, amount: undefined as number | undefined, no: undefined as number | undefined, noReceipt: false });
   const [split, setSplit] = useState<CampSplit>('person');
   const [round, setRound] = useState(10);
   const [rsplit, setRsplit] = useState<CampSplit>('player');
@@ -238,7 +242,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
           </div>
         </Card>
 
-        <Card title="💴 支払い（宿泊費・食費・バス代など）">
+        <Card title="💴 支払い【集金から】（宿泊費・食費・バス代など）">
           <div className="stack">
             {costTxs(d, c).length > 0 && (
               <ul className="list">
@@ -269,7 +273,60 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
             >
               支払いを記録【集金から】
             </button>
-            <div className="muted" style={{ fontSize: 13 }}>ここには<b>合宿費から払う物</b>（宿泊費・食事代・ガソリン代・高速代・駐車場代など）を入れます。<b>部費から払う物</b>（大会参加費・懇親会費・手土産・指導者の昼食代・振込手数料など）は、「経費」で「会計から直接支払った」として登録してください。この活動のページの経費の欄に出ます。</div>
+            <div className="muted" style={{ fontSize: 13 }}>ここには<b>合宿費から払う物</b>（宿泊費・食事代・ガソリン代・高速代・駐車場代など）を入れます。<b>部費から払う物</b>（大会参加費・懇親会費・手土産・指導者の昼食代・振込手数料など）は、下の<b>【部費から】</b>の欄に入れてください。</div>
+          </div>
+        </Card>
+
+        <Card title="🏦 支払い【部費から】（大会参加費・手土産など）">
+          <div className="stack">
+            {clubCosts(d, c).length > 0 && (
+              <ul className="list">
+                {clubCosts(d, c).map((e) => (
+                  <li key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ flex: 1, cursor: 'pointer' }} onClick={() => go(`/expense/${e.id}`)}>
+                      <div>{e.receiptNo ? <span className="chip">No.{e.receiptNo}</span> : null} {e.items} <span className="muted" style={{ fontSize: 12 }}>（{CATEGORY[e.category]}）</span></div>
+                      <div className="muted" style={{ fontSize: 12 }}>{fmtDate(e.date)}・{e.purchaser}</div>
+                    </div>
+                    <b>{yen(e.amount)}</b>
+                    <button className="btn small" onClick={() => confirm(`「${e.items} ${yen(e.amount)}」を取り消しますか？（出納帳の出金も取り消します）`) && update((x) => removeClubCost(x, e.id), '取り消しました')}>取消</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="grid2">
+              <Field label="内容"><input type="text" value={club.items} placeholder="例: 大会参加費" onChange={(e) => setClub({ ...club, items: e.target.value })} /></Field>
+              <Field label="支払い先・購入者"><input type="text" value={club.purchaser} placeholder="例: 〇〇協会" onChange={(e) => setClub({ ...club, purchaser: e.target.value })} /></Field>
+            </div>
+            <div className="grid2">
+              <Field label="分類">
+                <select value={club.category} onChange={(e) => setClub({ ...club, category: e.target.value as ExpenseCategory })}>
+                  {(Object.keys(CATEGORY) as ExpenseCategory[]).map((k) => <option key={k} value={k}>{CATEGORY[k]}</option>)}
+                </select>
+              </Field>
+              <Field label="金額（円）"><NumInput value={club.amount} onChange={(n) => setClub({ ...club, amount: n })} onClear={() => setClub({ ...club, amount: undefined })} /></Field>
+            </div>
+            <div className="grid2">
+              <Field label="レシート番号">
+                <NumInput value={club.noReceipt ? undefined : club.no ?? nextReceiptNo(d, date)} disabled={club.noReceipt} placeholder={club.noReceipt ? 'なし' : ''} onChange={(n) => setClub({ ...club, no: Math.max(1, Math.round(n)) })} onClear={() => setClub({ ...club, no: undefined })} />
+              </Field>
+              <label className="check" style={{ alignSelf: 'end', paddingBottom: 10 }}>
+                <input type="checkbox" checked={club.noReceipt} onChange={(e) => setClub({ ...club, noReceipt: e.target.checked })} />
+                <span>レシートなし</span>
+              </label>
+            </div>
+            <button
+              className="btn primary"
+              disabled={!club.amount}
+              onClick={() => {
+                const no = club.noReceipt ? undefined : club.no ?? nextReceiptNo(d, date);
+                const ok = update((x) => void addClubCost(x, x.camps!.find((y) => y.id === c.id)!, { date, purchaser: club.purchaser, items: club.items, category: club.category, amount: club.amount ?? 0, receiptNo: no }), no ? `記録しました。レシートに「No.${no}」と書いてください` : `支払い ${yen(club.amount ?? 0)} を記録しました`);
+                if (ok) setClub({ ...club, items: '', purchaser: '', amount: undefined, no: undefined, noReceipt: false });
+              }}
+            >
+              支払いを記録【部費から】
+            </button>
+            {clubCosts(d, c).length > 0 && <div className="muted">部費からの支払い 合計 <b>{yen(clubCosts(d, c).reduce((a, e) => a + e.amount, 0))}</b></div>}
+            <div className="muted" style={{ fontSize: 13 }}>ここに入れた支払いは、合宿の余り・返金の計算には入りません。経費の一覧と出納帳にも記録されます。項目を押すと、経費の画面で直せます。</div>
           </div>
         </Card>
 
@@ -283,6 +340,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
                 <tr><td><b>差額（全員から集め終わったとき）</b></td><td className="num"><b>{st.plannedDiff >= 0 ? '' : '−'}{yen(Math.abs(st.plannedDiff))}</b></td></tr>
                 {c.refund && <tr><td>返金</td><td className="num">−{yen(c.refund.total)}<span className="muted">（済 {yen(st.refunded)}）</span></td></tr>}
                 {c.refund && <tr><td><b>部費へ</b></td><td className="num"><b>{yen(st.toClub)}</b></td></tr>}
+                {clubCosts(d, c).length > 0 && <tr><td className="muted">（別に）部費から払った分</td><td className="num muted">{yen(clubCosts(d, c).reduce((a, e) => a + e.amount, 0))}</td></tr>}
               </tbody>
             </table>
             {st.costs === 0 && <div className="muted">支払いを記録すると、余りか不足かを計算します。</div>}

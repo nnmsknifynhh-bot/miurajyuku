@@ -98,7 +98,7 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
       dd.activities.forEach(syncDriverPayments);
     }, msg);
   // この活動の経費（活動の指定が無い古い経費は、活動が1つの日だけ表示）
-  const exps = d.expenses.filter((e) => e.dayId === day.id && (e.activityId === act.id || (!e.activityId && single)));
+  const exps = d.expenses.filter((e) => !e.campId && e.dayId === day.id && (e.activityId === act.id || (!e.activityId && single))); // 合宿の【部費から】は合宿の欄に出す
   const people = new Set(act.duties.map((x) => compact(x.name)));
   const groups = prepGroups(d).filter((g) => g.dayId === day.id && (single || people.has(compact(g.person))));
   const canDelete = !d.txs.some((t) => !t.voided && (t.related?.activityId === act.id || (!!act.campId && t.related?.kind === 'camp' && t.related.id === act.campId))) && !act.duties.some((x) => x.handedTxId);

@@ -1079,3 +1079,28 @@ describe('返金する人を選ぶ', () => {
     expect(c.refund!.lines.map((l) => l.memberId)).not.toContain('m12');
   });
 });
+
+import { addClubCost, clubCosts, removeClubCost } from '../src/lib/camp';
+import { itemizedTable } from '../src/lib/itemized';
+describe('合宿の【部費から】の支払い', () => {
+  it('経費として記録され、返金の計算には入らない。取り消すと出金も消える', () => {
+    const d = sampleData();
+    const c = mkCamp('冬合宿', '2026-12-12');
+    c.feePlayer = 10000;
+    c.members.push({ id: 'a', name: '選手A', role: 'player' });
+    d.camps = [c];
+    colFee(d, c, 'a', '2026-12-01');
+    payCost(d, c, { date: '2026-12-12', payee: 'ホテル', item: '宿泊費', amount: 8000 });
+    const before = balance(d);
+    addClubCost(d, c, { date: '2026-12-12', purchaser: '協会', items: '大会参加費', category: 'entry', amount: 7500, receiptNo: 41 });
+    expect(clubCosts(d, c)).toHaveLength(1);
+    expect(clubCosts(d, c)[0].receiptNo).toBe(41);
+    expect(before - balance(d)).toBe(7500);
+    expect(cStats(d, c).plannedDiff).toBe(2000);
+    const tbl = itemizedTable(d, ['boys'], '2026-12-01', '2026-12-31');
+    expect(tbl.rows.some((r) => r.join(',').includes('7500') && String(r[0]) === '41')).toBe(true);
+    removeClubCost(d, clubCosts(d, c)[0].id);
+    expect(clubCosts(d, c)).toHaveLength(0);
+    expect(balance(d)).toBe(before);
+  });
+});
