@@ -286,7 +286,7 @@
       updateAll();
     });
     // 入室してきた子への「ようこそ」リアクション（小学生自習室・高校生自習室）
-    socket.on('welcome-chance', (d) => showWelcomeCard(`${d.room === 'es' ? '🎒' : '☕'} ${d.name}さんが来たよ！ あいさつを送ろう`, d.kinds, (kind) => sendWelcomeTo('welcome', d.id, kind)));
+    socket.on('welcome-chance', (d) => showWelcomeCard(`${d.room === 'es' ? '🎒' : d.room === 'jh' ? '📚' : '☕'} ${d.name}さんが来たよ！ あいさつを送ろう`, d.kinds, (kind) => sendWelcomeTo('welcome', d.id, kind)));
     socket.on('welcome-got', (d) => {
       if (d.canReply) showWelcomeCard(`${d.name}さんから ${d.kind} が届いたよ！ 返す？`, d.kinds, (kind) => sendWelcomeTo('welcome-reply', d.from, kind));
       else toast(`${d.name}さんから ${d.kind} が届いたよ！`, 4000);

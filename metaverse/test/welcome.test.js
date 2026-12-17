@@ -1,4 +1,4 @@
-// 入室してきた子への「ようこそ」リアクション：小学生は2人だけ・すわって自習中、高校生は小学生以外に見える、同じ相手に1日1回
+// 入室してきた子への「ようこそ」リアクション：小学生・中学生は2人だけ・すわって自習中、高校生は小学生以外に見える、同じ相手に1日1回
 process.env.DB_PATH = ':memory:';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -43,7 +43,7 @@ let owner; const U = {};
 test('準備', async () => {
   owner = (await http('POST', '/api/setup', { displayName: '三浦', loginId: 'owner', password: 'ownerpass1' })).cookie;
   await http('PATCH', '/api/admin/kanken/config', { enabled: false }, owner);
-  for (const [k, grade] of [['es1', '小5'], ['es2', '小4'], ['es3', '小6'], ['hs1', '高1'], ['hs2', '高2'], ['jh1', '中2']]) {
+  for (const [k, grade] of [['es1', '小5'], ['es2', '小4'], ['es3', '小6'], ['hs1', '高1'], ['hs2', '高2'], ['jh1', '中2'], ['jh2', '中1'], ['jh3', '中3']]) {
     const r = await http('POST', '/api/admin/users', { role: 'student', grade, loginId: k, displayName: k, password: 'password123' }, owner);
     U[k] = { id: r.data.user.id, cookie: (await http('POST', '/api/login', { loginId: k, password: 'password123' })).cookie };
     U[k].c = await connect(U[k].cookie);
@@ -90,6 +90,28 @@ test('高校生：すわっていなくても送れる。小学生には見え�
   assert.equal(evs(U.es1.c, 'reaction').length, before.es, '小学生には見えない');
   assert.match((await ask(U.hs1.c, 'welcome', { to: U.hs2.id, kind: '💪' })).error, /今日はもう/);
   assert.equal((await ask(U.jh1.c, 'welcome', { to: U.hs2.id, kind: '💪' })).ok, false, '中学生は送れない');
+});
+
+test('中学生：小学生と同じ（すわって自習中の子だけが送れる・見えるのは2人だけ・返せる）', async () => {
+  assert.ok(await walk(U.jh1.c, 10, 21));
+  assert.equal((await ask(U.jh1.c, 'sit', '10,21')).ok, true);
+  assert.ok(await walk(U.jh3.c, 16, 25)); // 立っている中学生
+  const e = SM.ENTRY.study;
+  assert.ok(await walk(U.jh2.c, e.x, e.y));
+  await sleep(150);
+  assert.ok(evs(U.jh1.c, 'welcome-chance').some(d => d.id === U.jh2.id && d.room === 'jh'), 'すわっている子にお知らせ');
+  assert.ok(!evs(U.jh3.c, 'welcome-chance').some(d => d.id === U.jh2.id), '立っている子には出ない');
+  assert.match((await ask(U.jh3.c, 'welcome', { to: U.jh2.id, kind: '👋' })).error, /すわって/);
+  const before = { jh3: evs(U.jh3.c, 'reaction').length, hs: evs(U.hs1.c, 'reaction').length };
+  assert.equal((await ask(U.jh1.c, 'welcome', { to: U.jh2.id, kind: '✨' })).ok, true);
+  await sleep(150);
+  assert.ok(evs(U.jh2.c, 'reaction').some(d => d.id === U.jh1.id && d.kind === '✨'));
+  assert.equal(evs(U.jh3.c, 'reaction').length, before.jh3, 'ほかの中学生には見えない');
+  assert.equal(evs(U.hs1.c, 'reaction').length, before.hs, '高校生にも見えない');
+  assert.match((await ask(U.jh1.c, 'welcome', { to: U.jh2.id, kind: '😊' })).error, /今日はもう/);
+  assert.equal((await ask(U.jh2.c, 'welcome-reply', { to: U.jh1.id, kind: '😊' })).ok, true);
+  await sleep(100);
+  assert.ok(evs(U.jh1.c, 'welcome-replied').some(d => d.from === U.jh2.id));
 });
 
 test('部屋の名前：自習室は「中学生自習室」', () => {

@@ -310,20 +310,22 @@ function setRoom(p, roomId) {
   announceArrival(p);
 }
 
-// ═════ 入室してきた子への「ようこそ」リアクション（小学生自習室・高校生自習室） ═════
-// 小学生：すわって自習中の子が、入ってきた子に送れる。見えるのは2人だけ
+// ═════ 入室してきた子への「ようこそ」リアクション（小学生自習室・中学生自習室・高校生自習室） ═════
+// 小学生・中学生：すわって自習中の子が、入ってきた子に送れる。見えるのは2人だけ
 // 高校生：高校生自習室にいる子が、入ってきた子に送れる（すわっていなくてよい）。小学生には見えない（中学生・高校生・先生には見える）
 // どちらも、同じ相手には1日1回だけ。もらった子は、その子に1回だけ返せる
 const WELCOME_KINDS = ['👋', '😊', '💪', '✨'];
 const WELCOME_WINDOW_MS = 3 * 60_000; // 入ってきてから3分のあいだ送れる
 const REPLY_WINDOW_MS = 10 * 60_000;  // もらってから10分のあいだ返せる
 const isES = (u) => u.role === 'student' && /^小[1-6]$/.test(u.grade || '');
+const isJHu = (u) => u.role === 'student' && /^中[123]$/.test(u.grade || '');
 const isHSu = (u) => u.role === 'student' && (/^高[123]$/.test(u.grade || '') || u.grade === '一般'); // 一般も高校生自習室の仲間
-const welcomeRoomOf = (p) => p.room === 'class2' && isES(p.user) ? 'es' : p.room === 'class3' && isHSu(p.user) ? 'hs' : null;
+const welcomeRoomOf = (p) => p.room === 'class2' && isES(p.user) ? 'es' : p.room === 'study' && isJHu(p.user) ? 'jh' : p.room === 'class3' && isHSu(p.user) ? 'hs' : null;
+const quietWelcome = (room) => room === 'es' || room === 'jh'; // 小学生・中学生：すわっている子だけ送れる・見えるのは2人だけ
 const welcomeSent = new Map(); // `${day}|${kind}|${from}>${to}` -> 時刻（1日1回）
 const welcomeGot = new Map();  // `${to}<${from}` -> もらった時刻（返せるか）
 function welcomeKey(type, from, to) { return `${ganbari.jst().day}|${type}|${from}>${to}`; }
-function canSendWelcome(sender) { return !!(sender.user.role === 'student' && !sender.user.trial_until && welcomeRoomOf(sender) && (welcomeRoomOf(sender) !== 'es' || sender.seat)); }
+function canSendWelcome(sender) { return !!(sender.user.role === 'student' && !sender.user.trial_until && welcomeRoomOf(sender) && (!quietWelcome(welcomeRoomOf(sender)) || sender.seat)); }
 function announceArrival(p) {
   const kind = welcomeRoomOf(p);
   if (!kind || p.user.trial_until) return;
@@ -334,10 +336,10 @@ function announceArrival(p) {
     o.socket.emit('welcome-chance', { id: p.id, name: p.user.display_name, kinds: WELCOME_KINDS, room: kind });
   }
 }
-// だれに見せるか：小学生は2人だけ、高校生は小学生以外（保護者ものぞく）
+// だれに見せるか：小学生・中学生は2人だけ、高校生は小学生以外（保護者ものぞく）
 function showWelcome(room, from, to, kind) {
   const ev = { id: from.id, kind };
-  if (room === 'es') { from.socket.emit('reaction', ev); to.socket.emit('reaction', ev); return; }
+  if (quietWelcome(room)) { from.socket.emit('reaction', ev); to.socket.emit('reaction', ev); return; }
   for (const o of online.values()) if (o.user.role !== 'parent' && !isES(o.user)) o.socket.emit('reaction', ev);
 }
 function sendWelcome(p, d, reply) {
@@ -352,7 +354,7 @@ function sendWelcome(p, d, reply) {
     const got = welcomeGot.get(`${p.id}<${to.id}`);
     if (!got || Date.now() - got > REPLY_WINDOW_MS) return { ok: false, error: '返せる時間がすぎました' };
   } else {
-    if (room === 'es' && !p.seat) return { ok: false, error: 'すわって自習しているときに送れます' };
+    if (quietWelcome(room) && !p.seat) return { ok: false, error: 'すわって自習しているときに送れます' };
     if (!to.arrivedAt || Date.now() - to.arrivedAt > WELCOME_WINDOW_MS) return { ok: false, error: '入ってきたばかりの子にだけ送れます' };
   }
   welcomeSent.set(key, Date.now());
