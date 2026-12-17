@@ -120,6 +120,7 @@ export function editTx(
 }
 
 export const CATEGORY_LABEL: Record<TxCategory, string> = {
+  yarikuri: 'やりくり費',
   fee: '月謝',
   camp: '合宿',
   join: '入会金・スポーツ保険',

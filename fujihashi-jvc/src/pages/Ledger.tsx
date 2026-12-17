@@ -225,7 +225,7 @@ function prevDay(ymd: string) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
-const CATS: TxCategory[] = ['other', 'expense', 'fee', 'transport', 'driver', 'prep', 'prepSettle', 'opening'];
+const CATS: TxCategory[] = ['yarikuri', 'other', 'expense', 'fee', 'transport', 'driver', 'prep', 'prepSettle', 'opening'];
 
 function AddTxModal(props: { onClose: () => void }) {
   const { update } = useStore();
@@ -303,7 +303,7 @@ function TxModal(props: { tx: Tx; onClose: () => void }) {
           {!t.related && (
             <Field label="科目（前年度からの繰越金は「繰越」）">
               <select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as TxCategory })}>
-                {CATS.filter((c) => c === 'other' || c === 'opening' || c === f.category).map((c) => (
+                {CATS.filter((c) => c === 'yarikuri' || c === 'other' || c === 'opening' || c === f.category).map((c) => (
                   <option key={c} value={c}>
                     {CATEGORY_LABEL[c]}
                   </option>

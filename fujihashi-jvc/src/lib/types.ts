@@ -231,7 +231,7 @@ export interface Camp {
   createdAt: string;
 }
 
-export type TxCategory = 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'camp' | 'join' | 'opening' | 'other';
+export type TxCategory = 'yarikuri' | 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'camp' | 'join' | 'opening' | 'other';
 
 export interface TxRelated { kind: 'fee' | 'day' | 'expense' | 'camp' | 'join'; id: ID; subId?: ID; activityId?: ID }
 
