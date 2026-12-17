@@ -346,7 +346,8 @@ export function ReceiptList() {
   const { data: d } = useStore();
   const [fy, setFy] = useState(fiscalYearOf(today(), d.settings.fiscalStartMonth));
   const list = receiptEntries(d).filter((r) => r.fy === fy);
-  const { dups, missing } = receiptProblems(d, fy);
+  // 同じ番号は1枚のレシートをまとめた場合があるのでエラーにしない。抜けている番号だけ知らせる
+  const { missing } = receiptProblems(d, fy);
   return (
     <>
       <div className="row">
@@ -354,7 +355,7 @@ export function ReceiptList() {
         <div style={{ flex: 1, textAlign: 'center', fontWeight: 700 }}>{fy}年度のレシート（{list.length}枚）</div>
         <button className="btn small" onClick={() => setFy(fy + 1)} aria-label="次の年度">›</button>
       </div>
-      {dups.length > 0 && <div className="alert bad">⚠️ 番号が重複しています: {dups.map((n) => `No.${n}`).join('、')}（どちらかの番号を直してください）</div>}
+
       {missing.length > 0 && <div className="alert warn">番号が抜けています: {missing.map((n) => `No.${n}`).join('、')}（ノートと照らし合わせてください）</div>}
       <Card>
         {list.length === 0 ? (
@@ -363,7 +364,7 @@ export function ReceiptList() {
           <ul className="list">
             {list.map((r, i) => (
               <li key={`${r.no}-${i}`} onClick={() => (location.hash = r.link)} style={{ cursor: 'pointer' }}>
-                <span style={{ fontWeight: 800, width: 64, flex: 'none', color: dups.includes(r.no) ? 'var(--bad)' : undefined }}>No.{r.no}</span>
+                <span style={{ fontWeight: 800, width: 64, flex: 'none' }}>No.{r.no}</span>
                 <div className="main">
                   <div className="title">{r.label}</div>
                   <div className="meta">
