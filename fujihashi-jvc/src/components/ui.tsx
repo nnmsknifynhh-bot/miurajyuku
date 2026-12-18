@@ -1,3 +1,4 @@
+import { HelpButton } from './Help';
 import { useEffect, useState, type ReactNode } from 'react';
 import { today, yen } from '../lib/util';
 import { useStore } from '../store';
@@ -31,6 +32,7 @@ export function TopBar(props: { title: string; back?: string; right?: ReactNode 
       )}
       <h1>{props.title}</h1>
       <SideSwitch />
+      <HelpButton />
       {props.right}
     </header>
   );

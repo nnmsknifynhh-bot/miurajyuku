@@ -189,3 +189,14 @@ button.chip { border: 0; cursor: pointer; font-size: 12px; padding: 6px 10px; }
 .kind-seg { display: grid; grid-template-columns: 1fr 1.6fr 1fr 1fr; gap: 4px; margin-top: 4px; }
 .kind-seg button { min-width: 0; padding: 0 2px; white-space: nowrap; min-height: 40px; border: 1px solid var(--line); background: var(--card); border-radius: 10px; font-weight: 600; font-size: 13px; color: var(--text); cursor: pointer; }
 .kind-seg button.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+/* 使い方（？） */
+.help-btn { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--primary); background: transparent; color: var(--primary); font-weight: 800; font-size: 16px; line-height: 1; cursor: pointer; padding: 0; }
+.help-btn:active { background: var(--primary); color: #fff; }
+.help-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.help-cats .chip { border: 0; cursor: pointer; font-size: 13px; padding: 6px 10px; }
+.help-cats .chip.on { background: var(--primary); color: #fff; }
+.help-q { border: 1px solid var(--line); border-radius: 12px; background: var(--card, #fff); }
+.help-q.open { border-color: var(--primary); }
+.help-q-title { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: transparent; text-align: left; padding: 12px; font-size: 15px; font-weight: 700; color: inherit; cursor: pointer; }
+.help-a { padding: 0 12px 12px; font-size: 14px; line-height: 1.6; }
+.help-a ol { margin: 0 0 8px; padding-left: 1.4em; }

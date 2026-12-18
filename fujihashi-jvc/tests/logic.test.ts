@@ -1135,3 +1135,19 @@ describe('経費の二重登録を防ぐ', () => {
     expect(r.hints.some((h) => h.title.includes('同じような経費が2件'))).toBe(true);
   });
 });
+
+import { searchHelp, normHelp, HELP } from '../src/lib/help';
+describe('使い方の検索', () => {
+  it('ひらがな・漢字・カタカナで探せる', () => {
+    expect(searchHelp('てみやげ')[0].q).toContain('手土産');
+    expect(searchHelp('手土産')[0].q).toContain('手土産');
+    expect(searchHelp('エクセル')[0].q).toContain('Excel');
+    expect(searchHelp('げんきんがあわない').length).toBeGreaterThan(0);
+    expect(searchHelp('取り消し', '', '取り消し').every((h) => h.cat === '取り消し')).toBe(true);
+    expect(normHelp('テミヤゲ')).toBe('てみやげ');
+  });
+  it('今の画面の質問を先に出す', () => {
+    expect(searchHelp('', '#/ledger')[0].ctx).toContain('/ledger');
+    expect(HELP.every((h) => h.a.length > 0)).toBe(true);
+  });
+});
