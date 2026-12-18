@@ -6,6 +6,7 @@ import { actLabel, driverFare, fareStats, parkingDue } from './day';
 import { prepGroups } from './expense';
 import { feesToCash, joinAmount, joinDue, JOIN_LABEL, outstanding } from './fees';
 import { campStats } from './camp';
+import { duplicateExpensePairs, expenseLine } from './dupExpense';
 import { fmtDate, today, yen } from './util';
 
 /** 記録し忘れの候補。dir = 現金がどちらに動いたはずか（in: 受け取った / out: 渡した） */
@@ -163,6 +164,10 @@ export function cashCheck(d: AppData, actual: number, t = today()) {
       hints.push({ level: x.amount === m ? 'exact' : 'maybe', title: `同じ取引が2回あります：${txLabel(x)}`, detail: '二重に記録していないか確認してください。間違いなら出納帳で片方を取り消します。', link: '#/ledger' });
     seen.set(k, x);
   }
+  // 同じ経費を2か所から入れた（活動ページと経費のタブなど）→ 出金が2回でアプリの残高が少なくなる（現金が多く見える）
+  if (diff > 0)
+    for (const [a, b] of duplicateExpensePairs(d))
+      hints.push({ level: a.amount === m ? 'exact' : 'maybe', title: `同じような経費が2件あります：${expenseLine(d, a)} と ${expenseLine(d, b)}`, detail: '活動ページと経費のタブの両方から入れていませんか？ 二重なら、経費の画面で片方を開いて削除してください。', link: `#/expense/${b.id}` });
   for (const x of txs) {
     // 実際には受け取っていない入金 / 実際には払っていない出金
     // 入金と出金を逆に記録 → 差は金額の2倍（各画面のボタンで記録したものは向きを間違えないので、手で記帳したものだけ）

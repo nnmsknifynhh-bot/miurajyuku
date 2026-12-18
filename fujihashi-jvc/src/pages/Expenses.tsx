@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { confirmNotDuplicate } from '../lib/dupExpense';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { ReceiptImg } from '../components/Receipt';
@@ -100,6 +101,11 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
     if (!(e.amount > 0)) return toast({ text: '金額を入力してください', err: true });
     if (e.funding === 'advance' && !e.dayId) return toast({ text: '準備金からの購入は活動日を選んでください', err: true });
     if (extra.some((l) => !(l.amount > 0))) return toast({ text: '追加した明細の金額を入力してください（不要な明細は✕で削除）', err: true });
+    // 同じ経費を活動ページと経費のタブの両方から入れてしまうのを防ぐ
+    if (!existing || existing.amount !== e.amount || existing.date !== e.date || existing.receiptNo !== e.receiptNo) {
+      const toCheck = [{ id: e.id, date: e.date, amount: e.amount, receiptNo: e.receiptNo, receiptGroup: e.receiptGroup }, ...extra.map((l) => ({ date: e.date, amount: l.amount, receiptNo: e.receiptNo }))];
+      for (const c of toCheck) if (!confirmNotDuplicate(d, c)) return;
+    }
     const group = extra.length > 0 ? uid('rg_') : e.receiptGroup;
     const lines: Expense[] = extra.map((l) => ({ ...e, id: uid('ex_'), category: l.category, items: l.items, amount: l.amount, receiptGroup: group, review: [], createdAt: nowIso() }));
     const ok = update((x) => {
@@ -301,8 +307,19 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
           </Card>
         )}
         {existing && existing.funding === 'advance' && <div className="alert info">準備金からの購入です。活動ページの「準備金の差額精算」で精算してください。</div>}
-        {existing && !existing.settleTxId && (
-          <button className="btn danger" onClick={() => confirm('この経費を削除しますか？') && update((x) => void (x.expenses = x.expenses.filter((y) => y.id !== existing.id)), '削除しました') && history.back()}>
+        {existing && (
+          <button
+            className="btn danger"
+            onClick={() =>
+              confirm(existing.settleTxId ? `この経費を削除しますか？\n出納帳の出金（${yen(existing.amount)}）も取り消します。` : 'この経費を削除しますか？') &&
+              update((x) => {
+                const tid = x.expenses.find((y) => y.id === existing.id)?.settleTxId;
+                if (tid && x.txs.some((t) => t.id === tid && !t.voided)) voidTx(x, tid, '経費を削除（二重登録など）');
+                x.expenses = x.expenses.filter((y) => y.id !== existing.id);
+              }, '削除しました') &&
+              history.back()
+            }
+          >
             この経費を削除
           </button>
         )}

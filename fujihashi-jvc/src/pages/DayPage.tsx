@@ -134,7 +134,13 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
         />
 
         <Card title="🧾 経費・準備金の精算" right={<a className="btn small" href={`#/expense/new?day=${day.id}&act=${act.id}`}>＋経費</a>}>
-          {exps.length === 0 && <div className="empty">この活動に関連付けた経費はありません</div>}
+          {exps.length === 0 ? (
+            <div className="empty">この活動に関連付けた経費はありません</div>
+          ) : (
+            <div className="alert info" style={{ display: 'block' }}>
+              この活動の経費：<b>{exps.length}件</b>（合計 <b>{yen(exps.reduce((a, e) => a + e.amount, 0))}</b>）。経費のタブで入れた分もここに出ます。<b>入れる前に、下の一覧に同じ物がないか確認してください。</b>
+            </div>
+          )}
           <ul className="list">
             {exps.map((e) => (
               <li key={e.id} onClick={() => go(`/expense/${e.id}`)} style={{ cursor: 'pointer' }}>

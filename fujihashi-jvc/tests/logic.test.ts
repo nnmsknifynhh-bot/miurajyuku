@@ -1104,3 +1104,34 @@ describe('合宿の【部費から】の支払い', () => {
     expect(balance(d)).toBe(before);
   });
 });
+
+import { similarExpenses, duplicateExpensePairs } from '../src/lib/dupExpense';
+import { cashCheck as cCheck } from '../src/lib/cashCheck';
+describe('経費の二重登録を防ぐ', () => {
+  const ex = (id: string, date: string, amount: number, extra: object = {}) => ({ id, date, purchaser: '森母', items: 'お茶', category: 'drink' as const, amount, funding: 'direct' as const, receiptIds: [], review: [], createdAt: '', ...extra });
+  it('金額が同じで購入日が3日以内なら似た経費として見つける', () => {
+    const d = sampleData();
+    d.expenses = [ex('a', '2026-12-12', 1274)];
+    expect(similarExpenses(d, { date: '2026-12-14', amount: 1274 })).toHaveLength(1);
+    expect(similarExpenses(d, { date: '2026-12-20', amount: 1274 })).toHaveLength(0);
+    expect(similarExpenses(d, { date: '2026-12-12', amount: 1275 })).toHaveLength(0);
+    expect(similarExpenses(d, { id: 'a', date: '2026-12-12', amount: 1274 })).toHaveLength(0); // 自分自身は除く
+    expect(similarExpenses(d, { date: '2027-01-30', amount: 1274, receiptNo: 5 })).toHaveLength(0);
+    d.expenses[0] = ex('a', '2026-12-12', 1274, { receiptNo: 5 });
+    expect(similarExpenses(d, { date: '2027-01-30', amount: 1274, receiptNo: 5 })).toHaveLength(1);
+  });
+  it('1枚のレシートを分けた明細は似た経費にしない', () => {
+    const d = sampleData();
+    d.expenses = [ex('a', '2026-12-12', 500, { receiptGroup: 'g' }), ex('b', '2026-12-12', 500, { receiptGroup: 'g' })];
+    expect(duplicateExpensePairs(d)).toHaveLength(0);
+  });
+  it('現金チェックで、二重に入れた経費を候補に出す', () => {
+    const d = sampleData();
+    d.expenses = [];
+    const e1 = ex('a', '2026-12-12', 1274); const e2 = ex('b', '2026-12-12', 1274);
+    d.expenses.push(e1, e2);
+    settleSelfPaid(d, 'a', '2026-12-12'); settleSelfPaid(d, 'b', '2026-12-12');
+    const r = cCheck(d, balance(d, '2026-12-31') + 1274, '2026-12-31');
+    expect(r.hints.some((h) => h.title.includes('同じような経費が2件'))).toBe(true);
+  });
+});

@@ -9,6 +9,7 @@ import type { AppData, Camp, CampRole, CampSplit } from '../lib/types';
 import { fmtDate, today, uid, yen } from '../lib/util';
 import { CATEGORY } from '../lib/expense';
 import { nextReceiptNo } from '../lib/receipts';
+import { confirmNotDuplicate } from '../lib/dupExpense';
 import type { ExpenseCategory } from '../lib/types';
 
 /** 合宿の一覧 */
@@ -319,6 +320,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
               disabled={!club.amount}
               onClick={() => {
                 const no = club.noReceipt ? undefined : club.no ?? nextReceiptNo(d, date);
+                if (!confirmNotDuplicate(d, { date, amount: club.amount ?? 0, receiptNo: no })) return;
                 const ok = update((x) => void addClubCost(x, x.camps!.find((y) => y.id === c.id)!, { date, purchaser: club.purchaser, items: club.items, category: club.category, amount: club.amount ?? 0, receiptNo: no }), no ? `記録しました。レシートに「No.${no}」と書いてください` : `支払い ${yen(club.amount ?? 0)} を記録しました`);
                 if (ok) setClub({ ...club, items: '', purchaser: '', amount: undefined, no: undefined, noReceipt: false });
               }}
