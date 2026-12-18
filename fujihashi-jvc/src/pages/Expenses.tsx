@@ -158,14 +158,19 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
                 <input type="date" value={e.date} disabled={locked} onChange={(ev) => set({ date: ev.target.value })} />
               </Field>
               <Field label="購入者">
-                <input type="text" value={e.purchaser} disabled={locked} list="people" onChange={(ev) => set({ purchaser: ev.target.value })} placeholder="例: 田中母" />
+                <input type="text" value={e.purchaser} disabled={locked} onChange={(ev) => set({ purchaser: ev.target.value })} placeholder="例: 田中母" />
               </Field>
             </div>
-            <datalist id="people">
-              {[...new Set([...d.households.map((h) => h.guardian), ...d.days.flatMap((x) => allDuties(x).map((y) => y.du.name))])].map((n) => (
-                <option key={n} value={n} />
-              ))}
-            </datalist>
+            {/* iPhone では datalist を使うと漢字の予測変換が出なくなるため、名前の候補はボタンで出す */}
+            {!locked && (() => {
+              const q = e.purchaser.trim();
+              const names = [...new Set([...d.households.flatMap((h) => (h.guardian ?? '').split(/[・、,，\s]+/)), ...d.days.flatMap((x) => allDuties(x).map((y) => y.du.name))])].filter((n) => n && n !== q && (!q || n.includes(q)));
+              return names.length > 0 && q.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {names.slice(0, 8).map((n) => <button key={n} type="button" className="chip" onClick={() => set({ purchaser: n })}>{n}</button>)}
+                </div>
+              ) : null;
+            })()}
             <Field label="購入品目">
               <input type="text" value={e.items} disabled={locked} onChange={(ev) => set({ items: ev.target.value })} placeholder="例: お茶 2L×3" />
             </Field>
