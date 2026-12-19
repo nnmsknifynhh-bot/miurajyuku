@@ -39,10 +39,10 @@ export function collectCampExtra(d: AppData, c: Camp, memberId: string, date = t
   return addTx(d, { date, counterparty: line.label, amount: line.amount, direction: 'in', category: 'camp', description: `${label(c)} 合宿費（不足分の追加）`, related: { kind: 'camp', id: c.id, subId: `x:${memberId}` }, sourceKey: key(c, 'x', memberId) });
 }
 
-export function payCampCost(d: AppData, c: Camp, n: { date: string; payee: string; item: string; amount: number }) {
+export function payCampCost(d: AppData, c: Camp, n: { date: string; payee: string; item: string; amount: number; qty?: number }) {
   if (!n.item.trim()) throw new AppError('内容を入力してください（例: 宿泊費）');
   const id = uid('cc_');
-  return addTx(d, { date: n.date, counterparty: n.payee.trim() || n.item.trim(), amount: n.amount, direction: 'out', category: 'camp', description: `${label(c)} ${n.item.trim()}`, related: { kind: 'camp', id: c.id, subId: `c:${id}` }, sourceKey: key(c, 'c', id) });
+  return addTx(d, { date: n.date, counterparty: n.payee.trim() || n.item.trim(), amount: n.amount, qty: n.qty, direction: 'out', category: 'camp', description: `${label(c)} ${n.item.trim()}`, related: { kind: 'camp', id: c.id, subId: `c:${id}` }, sourceKey: key(c, 'c', id) });
 }
 
 /** 合宿の収支 */
@@ -141,14 +141,14 @@ export function payCampRefund(d: AppData, c: Camp, memberId: string, date = toda
 /** 合宿のページで「部費から」払った物（経費として登録。合宿の収支・返金の計算には入れない） */
 export const clubCosts = (d: AppData, c: Camp) => d.expenses.filter((e) => e.campId === c.id).sort((a, b) => a.date.localeCompare(b.date) || (a.receiptNo ?? 0) - (b.receiptNo ?? 0));
 
-export function addClubCost(d: AppData, c: Camp, n: { date: string; purchaser: string; items: string; category: ExpenseCategory; amount: number; receiptNo?: number }) {
+export function addClubCost(d: AppData, c: Camp, n: { date: string; purchaser: string; items: string; category: ExpenseCategory; amount: number; receiptNo?: number; qty?: number }) {
   if (!n.items.trim()) throw new AppError('内容を入力してください（例: 大会参加費）');
   if (!(n.amount > 0)) throw new AppError('金額を入力してください');
   let dayId: string | undefined;
   let activityId: string | undefined;
   for (const day of d.days) for (const a of day.activities) if (a.campId === c.id) { dayId = day.id; activityId = a.id; }
   const id = uid('ex_');
-  d.expenses.push({ id, date: n.date, purchaser: n.purchaser.trim() || n.items.trim(), items: n.items.trim(), category: n.category, amount: Math.round(n.amount), funding: 'direct', dayId, activityId, campId: c.id, receiptIds: [], receiptNo: n.receiptNo, review: [], createdAt: nowIso() });
+  d.expenses.push({ id, date: n.date, purchaser: n.purchaser.trim() || n.items.trim(), items: n.items.trim(), category: n.category, amount: Math.round(n.amount), funding: 'direct', dayId, activityId, campId: c.id, receiptIds: [], receiptNo: n.receiptNo, ...(n.qty && n.qty > 1 ? { qty: n.qty } : {}), review: [], createdAt: nowIso() });
   return settleSelfPaid(d, id, n.date);
 }
 
@@ -157,4 +157,95 @@ export function removeClubCost(d: AppData, expenseId: string) {
   if (!e) throw new AppError('支払いが見つかりません');
   if (e.settleTxId && d.txs.some((t) => t.id === e.settleTxId && !t.voided)) voidTx(d, e.settleTxId, '合宿の部費からの支払いを取り消し');
   d.expenses = d.expenses.filter((x) => x.id !== expenseId);
+}
+
+// ===== 合宿の収支報告書（名前は「確認欄の家庭名」と「支払い先」だけ出す） =====
+export interface ReportLine { item: string; unit: number; qty: number; amount: number }
+export interface CampReport {
+  title: string;
+  dates: string;
+  venue: string;
+  lodging: string;
+  income: ReportLine[];
+  costs: ReportLine[];
+  incomeTotal: number;
+  costTotal: number;
+  notes: string[];
+  club: ReportLine[];
+  clubTotal: number;
+  accountant: string;
+  checkNames: string[];
+}
+
+const wd = (s: string) => '日月火水木金土'[new Date(s + 'T00:00:00').getDay()];
+const jpDate = (s: string) => `${Number(s.slice(0, 4))}年${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日（${wd(s)}）`;
+
+export function campReport(d: AppData, c: Camp): CampReport {
+  let venue = c.venue ?? '';
+  let actName = '';
+  for (const day of d.days) for (const a of day.activities) if (a.campId === c.id) { venue = venue || a.venue || ''; actName = a.name; }
+  const end = c.endDate && c.endDate !== c.startDate ? c.endDate : '';
+  const dates = end
+    ? `${jpDate(c.startDate)}〜${end.slice(0, 7) === c.startDate.slice(0, 7) ? `${Number(end.slice(8, 10))}日（${wd(end)}）` : jpDate(end)}`
+    : jpDate(c.startDate);
+
+  // 収入：金額ごとにまとめた人数（名前は出さない）
+  const groups = new Map<string, ReportLine>();
+  const add = (item: string, amount: number) => {
+    const k = `${item}|${amount}`;
+    const g = groups.get(k) ?? { item, unit: amount, qty: 0, amount: 0 };
+    g.qty += 1;
+    g.amount += amount;
+    groups.set(k, g);
+  };
+  for (const m of c.members) {
+    const t = feeTx(d, c, m);
+    if (!t) continue;
+    const base = m.role === 'player' ? c.feePlayer : c.feeParent;
+    add(`${m.role === 'player' ? '部員' : '保護者'}${base !== null && t.amount !== base ? '（個別）' : ''}`, t.amount);
+  }
+  for (const l of c.extra?.lines ?? []) {
+    const t = extraTx(d, c, l.memberId);
+    if (t) add('追加集金', t.amount);
+  }
+  const income = [...groups.values()];
+  const prefix = `${label(c)} `;
+  const costs = costTxs(d, c).map((t) => {
+    const item = t.description.startsWith(prefix) ? t.description.slice(prefix.length) : t.description;
+    const qty = t.qty && t.qty > 0 ? t.qty : 1;
+    return { item: t.counterparty && t.counterparty !== item ? `${item}（${t.counterparty}）` : item, unit: Math.round(t.amount / qty), qty, amount: t.amount };
+  });
+  const incomeTotal = income.reduce((a, l) => a + l.amount, 0);
+  const costTotal = costs.reduce((a, l) => a + l.amount, 0);
+  const rest = incomeTotal - costTotal;
+
+  const notes: string[] = [];
+  const unitWord = (sp: CampSplit) => (sp === 'household' ? '家庭' : '人');
+  const whoWord = (sp: CampSplit) => (sp === 'household' ? '家庭' : sp === 'player' ? '部員' : '参加者');
+  if (c.refund && rest > 0) {
+    const n = c.refund.lines.length;
+    const per = c.refund.lines[0]?.amount ?? 0;
+    const total = per * n;
+    const r = c.refund.round > 1 ? `${c.refund.round}円未満切り捨て` : '小数点以下切り捨て';
+    notes.push(`※残金${rest.toLocaleString()}円÷${n}${unitWord(c.refund.split)}＝${per.toLocaleString()}円（${r}）を${whoWord(c.refund.split)}毎に返金いたします。`);
+    if (rest - total > 0) notes.push(`※残金${rest.toLocaleString()}円－${total.toLocaleString()}円（${per.toLocaleString()}円×${n}${unitWord(c.refund.split)}）＝${(rest - total).toLocaleString()}円を部費に入れさせていただきます。`);
+  } else if (rest > 0) notes.push(`※残金${rest.toLocaleString()}円は部費に入れさせていただきます。`);
+  else if (rest < 0 && c.extra) notes.push(`※不足分は、${SPLIT_LABEL[c.extra.split].replace('で割る', '')}で1${unitWord(c.extra.split)}${(c.extra.lines[0]?.amount ?? 0).toLocaleString()}円を追加で集金いたしました。`);
+
+  const club = clubCosts(d, c).map((e) => {
+    const qty = e.qty && e.qty > 0 ? e.qty : 1;
+    return { item: e.purchaser && e.purchaser !== e.items ? `${e.items}（${e.purchaser}）` : e.items, unit: Math.round(e.amount / qty), qty, amount: e.amount };
+  });
+  const clubTotal = club.reduce((a, l) => a + l.amount, 0);
+
+  // 確認欄：コーチ ＋ 参加した家庭（家庭名の「家」は取る）
+  const names: string[] = [];
+  for (const m of c.members) {
+    const h = (m.household || m.name.split(/[\s　]/)[0] || m.name).replace(/家$/, '').trim();
+    if (h && !names.includes(h)) names.push(h);
+  }
+  const s = d.settings;
+  const side = d.side ?? 'boys';
+  const accountant = s.accountants?.[side]?.trim() || (side === 'boys' ? s.recorderName?.trim() : '') || '';
+  return { title: c.name || actName || '合宿', dates, venue, lodging: c.lodging ?? '', income, costs, incomeTotal, costTotal, notes, club, clubTotal, accountant, checkNames: ['コーチ', ...names] };
 }

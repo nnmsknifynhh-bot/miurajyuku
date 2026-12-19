@@ -190,6 +190,7 @@ export interface Expense {
   dayId?: ID; // 関連する活動日（備品は無くても可）
   activityId?: ID; // 関連する活動（チーム）
   campId?: ID; // 合宿のページで「部費から」として登録した支払い
+  qty?: number; // 数（合宿の収支報告書の「単価×数」）
   receiptIds: ID[]; // 暗号化保存した画像
   receiptGroup?: ID; // 1枚のレシートを分類ごとに分けて登録したときの共通ID
   receiptNo?: number; // レシート番号（ノートに貼る番号と同じ。年度ごと）
@@ -222,6 +223,7 @@ export interface Camp {
   startDate: string;
   endDate?: string;
   venue?: string;
+  lodging?: string; // 宿泊先（名前・住所）。収支報告書に出す
   feePlayer: number | null; // null = 要確認
   feeParent: number | null;
   members: CampMember[];
@@ -255,6 +257,7 @@ export interface Tx {
   related?: TxRelated;
   /** 手で記帳した出金の項目（飲み物・寸志・懇親会費など）。項目別CSVの列分けに使う */
   item?: ExpenseCategory;
+  qty?: number; // 数（収支報告書の「単価×数」。単価 = 金額 ÷ 数）
   sourceKey?: string;
   recorder: string;
   createdAt: string;

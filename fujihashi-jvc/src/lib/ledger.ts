@@ -13,6 +13,7 @@ export interface NewTx {
   related?: TxRelated;
   sourceKey?: string;
   item?: ExpenseCategory;
+  qty?: number;
 }
 
 export function activeTxs(d: AppData): Tx[] {
@@ -51,6 +52,7 @@ export function addTx(d: AppData, n: NewTx): Tx {
     related: n.related,
     sourceKey: n.sourceKey,
     ...(n.item ? { item: n.item } : {}),
+    ...(n.qty && n.qty > 1 ? { qty: n.qty } : {}),
     recorder: recorderOf(d),
     createdAt: nowIso(),
     revisions: [],

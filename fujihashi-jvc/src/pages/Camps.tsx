@@ -10,6 +10,8 @@ import { fmtDate, today, uid, yen } from '../lib/util';
 import { CATEGORY } from '../lib/expense';
 import { nextReceiptNo } from '../lib/receipts';
 import { confirmNotDuplicate } from '../lib/dupExpense';
+import { campReportXlsx } from '../lib/campReportXlsx';
+import { download } from '../lib/csv';
 import type { ExpenseCategory } from '../lib/types';
 
 /** 合宿の一覧 */
@@ -90,8 +92,8 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   const [showRoster, setShowRoster] = useState(false);
   const [pick, setPick] = useState<Record<string, boolean>>({});
   const [nm, setNm] = useState({ name: '', role: 'player' as CampRole, household: '' });
-  const [cost, setCost] = useState({ item: '', payee: '', amount: undefined as number | undefined });
-  const [club, setClub] = useState({ items: '', purchaser: '', category: 'entry' as ExpenseCategory, amount: undefined as number | undefined, no: undefined as number | undefined, noReceipt: false });
+  const [cost, setCost] = useState({ item: '', payee: '', amount: undefined as number | undefined, qty: 1 });
+  const [club, setClub] = useState({ qty: 1, items: '', purchaser: '', category: 'entry' as ExpenseCategory, amount: undefined as number | undefined, no: undefined as number | undefined, noReceipt: false });
   const [split, setSplit] = useState<CampSplit>('person');
   const [round, setRound] = useState(10);
   const [rsplit, setRsplit] = useState<CampSplit>('player');
@@ -175,6 +177,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
               </>
             )}
             <Field label="終了日（2日以上のとき）"><input type="date" value={c.endDate ?? ''} onChange={(e) => mut((x) => void (x.endDate = e.target.value || undefined))} /></Field>
+            <Field label="宿泊先（名前・住所。収支報告書に出ます）"><input type="text" value={c.lodging ?? ''} placeholder="例: 〇〇ホテル　〇〇県〇〇市…" onChange={(e) => mut((x) => void (x.lodging = e.target.value || undefined))} /></Field>
             <div className="grid2">
               <Field label="合宿費：選手（円）">
                 <NumInput value={c.feePlayer ?? undefined} placeholder="要確認" onChange={(n) => mut((x) => void (x.feePlayer = Math.max(0, Math.round(n))))} onClear={() => mut((x) => void (x.feePlayer = null))} />
@@ -263,13 +266,17 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
               <Field label="内容"><input type="text" value={cost.item} placeholder="例: 宿泊費" onChange={(e) => setCost({ ...cost, item: e.target.value })} /></Field>
               <Field label="支払い先"><input type="text" value={cost.payee} placeholder="例: 〇〇旅館" onChange={(e) => setCost({ ...cost, payee: e.target.value })} /></Field>
             </div>
-            <Field label="金額（円）"><NumInput value={cost.amount} onChange={(n) => setCost({ ...cost, amount: n })} onClear={() => setCost({ ...cost, amount: undefined })} /></Field>
+            <div className="grid2">
+              <Field label="単価（円）"><NumInput value={cost.amount} onChange={(n) => setCost({ ...cost, amount: n })} onClear={() => setCost({ ...cost, amount: undefined })} /></Field>
+              <Field label="数（人数・部屋数など）"><NumInput value={cost.qty} onChange={(n) => setCost({ ...cost, qty: Math.max(1, Math.round(n)) })} onClear={() => setCost({ ...cost, qty: 1 })} /></Field>
+            </div>
+            {(cost.amount ?? 0) > 0 && cost.qty > 1 && <div className="muted">{yen(cost.amount ?? 0)} × {cost.qty} ＝ <b>{yen((cost.amount ?? 0) * cost.qty)}</b></div>}
             <button
               className="btn primary"
               disabled={!cost.amount}
               onClick={() => {
-                const ok = update((x) => void payCampCost(x, x.camps!.find((y) => y.id === c.id)!, { date, payee: cost.payee, item: cost.item, amount: cost.amount ?? 0 }), `支払い ${yen(cost.amount ?? 0)} を記録しました`);
-                if (ok) setCost({ item: '', payee: '', amount: undefined });
+                const ok = update((x) => void payCampCost(x, x.camps!.find((y) => y.id === c.id)!, { date, payee: cost.payee, item: cost.item, amount: (cost.amount ?? 0) * cost.qty, qty: cost.qty }), `支払い ${yen((cost.amount ?? 0) * cost.qty)} を記録しました`);
+                if (ok) setCost({ item: '', payee: '', amount: undefined, qty: 1 });
               }}
             >
               支払いを記録【集金から】
@@ -304,8 +311,13 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
                   {(Object.keys(CATEGORY) as ExpenseCategory[]).map((k) => <option key={k} value={k}>{CATEGORY[k]}</option>)}
                 </select>
               </Field>
-              <Field label="金額（円）"><NumInput value={club.amount} onChange={(n) => setClub({ ...club, amount: n })} onClear={() => setClub({ ...club, amount: undefined })} /></Field>
+
             </div>
+            <div className="grid2">
+              <Field label="単価（円）"><NumInput value={club.amount} onChange={(n) => setClub({ ...club, amount: n })} onClear={() => setClub({ ...club, amount: undefined })} /></Field>
+              <Field label="数（人数・部屋数など）"><NumInput value={club.qty} onChange={(n) => setClub({ ...club, qty: Math.max(1, Math.round(n)) })} onClear={() => setClub({ ...club, qty: 1 })} /></Field>
+            </div>
+            {(club.amount ?? 0) > 0 && club.qty > 1 && <div className="muted">{yen(club.amount ?? 0)} × {club.qty} ＝ <b>{yen((club.amount ?? 0) * club.qty)}</b></div>}
             <div className="grid2">
               <Field label="レシート番号">
                 <NumInput value={club.noReceipt ? undefined : club.no ?? nextReceiptNo(d, date)} disabled={club.noReceipt} placeholder={club.noReceipt ? 'なし' : ''} onChange={(n) => setClub({ ...club, no: Math.max(1, Math.round(n)) })} onClear={() => setClub({ ...club, no: undefined })} />
@@ -320,9 +332,9 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
               disabled={!club.amount}
               onClick={() => {
                 const no = club.noReceipt ? undefined : club.no ?? nextReceiptNo(d, date);
-                if (!confirmNotDuplicate(d, { date, amount: club.amount ?? 0, receiptNo: no })) return;
-                const ok = update((x) => void addClubCost(x, x.camps!.find((y) => y.id === c.id)!, { date, purchaser: club.purchaser, items: club.items, category: club.category, amount: club.amount ?? 0, receiptNo: no }), no ? `記録しました。レシートに「No.${no}」と書いてください` : `支払い ${yen(club.amount ?? 0)} を記録しました`);
-                if (ok) setClub({ ...club, items: '', purchaser: '', amount: undefined, no: undefined, noReceipt: false });
+                if (!confirmNotDuplicate(d, { date, amount: (club.amount ?? 0) * club.qty, receiptNo: no })) return;
+                const ok = update((x) => void addClubCost(x, x.camps!.find((y) => y.id === c.id)!, { date, purchaser: club.purchaser, items: club.items, category: club.category, amount: (club.amount ?? 0) * club.qty, qty: club.qty, receiptNo: no }), no ? `記録しました。レシートに「No.${no}」と書いてください` : `支払い ${yen((club.amount ?? 0) * club.qty)} を記録しました`);
+                if (ok) setClub({ ...club, items: '', purchaser: '', amount: undefined, qty: 1, no: undefined, noReceipt: false });
               }}
             >
               支払いを記録【部費から】
@@ -469,6 +481,13 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
             {!locked && st.costs > 0 && (
               <button className="btn" onClick={() => confirm('この合宿の精算を締めますか？（あとで解除できます）') && mut((x) => void (x.closedAt = today()), '精算を締めました')}>✓ 精算を締める</button>
             )}
+          </div>
+        </Card>
+
+        <Card title="📄 収支報告書">
+          <div className="stack">
+            <div className="muted" style={{ fontSize: 13 }}>【集金】と【部費】の表、返金の※文、参加した家庭の確認欄が入った会計報告を、A4・1枚の Excel で出します。参加者の名前は出さず、人数だけを出します。</div>
+            <button className="btn primary" onClick={async () => download(`会計報告_${c.name || '合宿'}_${c.startDate}.xlsx`, await campReportXlsx(d, c))}>📄 収支報告書を出す（Excel）</button>
           </div>
         </Card>
 

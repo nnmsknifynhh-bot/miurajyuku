@@ -1151,3 +1151,41 @@ describe('使い方の検索', () => {
     expect(HELP.every((h) => h.a.length > 0)).toBe(true);
   });
 });
+
+import { campReport } from '../src/lib/camp';
+import { campReportXlsx } from '../src/lib/campReportXlsx';
+describe('合宿の収支報告書', () => {
+  const setup = () => {
+    const d = sampleData();
+    const c = mkCamp('冬合宿', '2026-12-12');
+    c.endDate = '2026-12-13';
+    c.lodging = 'テストホテル';
+    c.feePlayer = 15000;
+    for (let i = 0; i < 12; i++) c.members.push({ id: `m${i}`, name: `森 選手${i}`, role: 'player', household: i < 6 ? '森家' : '青木家' });
+    c.members[0].amount = 15950;
+    d.camps = [c];
+    for (const m of c.members) colFee(d, c, m.id, '2026-12-01');
+    payCost(d, c, { date: '2026-12-13', payee: 'テストホテル', item: '宿泊費（部員）', amount: 61200, qty: 6 });
+    payCost(d, c, { date: '2026-12-13', payee: '', item: 'その他', amount: 90710 });
+    addClubCost(d, c, { date: '2026-12-12', purchaser: '協会', items: '大会参加費', category: 'entry', amount: 7500 });
+    fxRefund(d, c, 29090, 'player', 1);
+    return { d, c };
+  };
+  it('人数でまとめ、名前は確認欄の家庭名だけ', () => {
+    const { d, c } = setup();
+    const r = campReport(d, c);
+    expect(r.dates).toBe('2026年12月12日（土）〜13日（日）');
+    expect(r.income).toEqual([{ item: '部員（個別）', unit: 15950, qty: 1, amount: 15950 }, { item: '部員', unit: 15000, qty: 11, amount: 165000 }]);
+    expect(r.costs[0]).toEqual({ item: '宿泊費（部員）（テストホテル）', unit: 10200, qty: 6, amount: 61200 });
+    expect(r.incomeTotal - r.costTotal).toBe(29040);
+    expect(r.club).toEqual([{ item: '大会参加費（協会）', unit: 7500, qty: 1, amount: 7500 }]);
+    expect(r.checkNames).toEqual(['コーチ', '森', '青木']);
+    expect(r.notes[0]).toContain('を部員毎に返金いたします');
+    expect(JSON.stringify(r)).not.toContain('選手0');
+  });
+  it('Excel を作れる', async () => {
+    const { d, c } = setup();
+    const blob = await campReportXlsx(d, c);
+    expect(blob.size).toBeGreaterThan(1000);
+  });
+});
