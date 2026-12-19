@@ -58,6 +58,13 @@ function splitNames(line: string): string[] {
     .filter((s) => s && !/^(計|合計)?\d+\s*[名人]$/.test(s) && !/^\d+$/.test(s) && !/^[A-Z]$/.test(s) && !/^(以上|よろしく|お願いします)/.test(s));
 }
 
+/** 車名の横の書き添えが、名前ではなく場所の指示か（区切りがなく1語で、場所らしい言葉か「〇〇P」） */
+function isPlaceNote(rest: string): boolean {
+  const t = rest.trim();
+  if (!t || /[、,，/／・]/.test(t) || /\s/.test(t) || REL_RE.test(t.replace(HONORIFIC_RE, ''))) return false;
+  return /(学校|校内|校庭|校門|駐車|パーキング|近隣|現地|集合|直行|会場|体育館|グラウンド|公園|駅|内|前|横|裏|付近)/.test(t) || /[PＰ]$/.test(t);
+}
+
 /** LINE の車割り文章を解析（ルールベース。AI解析が使えない場合も動作） */
 export function parseCarSplit(input: string, base = today()): CarSplitResult {
   const text = normalizeText(input);
@@ -109,7 +116,8 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
       const drv = extractDriver(line);
       if (drv) cur.driver = drv;
       const restNames = rest.replace(/[(（【\[][^)）】\]]*[)）】\]]/g, '').replace(/(運転手?|ドライバー)\s*[:は]?\s*\S+/, '').replace(/^\s*[:：]\s*/, '');
-      for (const n of splitNames(restNames)) cur.riders.push(classify(n));
+      // 車名の横の1語（例:【〇〇車】学校内／近隣P）は駐車場所などの書き添え。人の名前として読まない
+      if (!isPlaceNote(restNames)) for (const n of splitNames(restNames)) cur.riders.push(classify(n));
       continue;
     }
     if (!cur) {
@@ -136,6 +144,10 @@ export function parseCarSplit(input: string, base = today()): CarSplitResult {
     all.forEach((r, i) => res.cars[i % n].riders.push(r));
   }
   for (const c of res.cars) {
+    // 「母」「父」だけの書き方は、同じ車の家族の名字を付ける（例: 鈴木父、母 → 鈴木母）
+    const fam = c.riders.find((r) => r.relation && r.name.length > r.relation.length && r.name.endsWith(r.relation));
+    const sur = fam ? fam.name.slice(0, fam.name.length - fam.relation!.length) : '';
+    if (sur) for (const r of c.riders) if (r.relation && r.name === r.relation) r.name = `${sur}${r.relation}`;
     // 運転手の書き方がなければ、先頭に書いてある人を運転手とする（例:【三浦車】三浦母、…）
     if (!c.driver && c.riders.length) {
       c.driver = c.riders[0].name;

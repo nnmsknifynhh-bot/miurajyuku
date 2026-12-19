@@ -1189,3 +1189,18 @@ describe('合宿の収支報告書', () => {
     expect(blob.size).toBeGreaterThan(1000);
   });
 });
+
+import { parseCarSplit as pcs } from '../src/lib/carParser';
+describe('配車：車名の横の駐車場所の書き添え', () => {
+  it('「学校内」「近隣P」は運転手にせず、次の行の先頭を運転手にする', () => {
+    const r = pcs(`【森車】学校内\n森母、千尋さん、青木母、はると、そうた\n\n【石川車】近隣P\n石川母、ゆうと、けんた\n\n【自車】近隣P\n中村父、母、ゆい`);
+    expect(r.cars.map((c) => [c.name, c.driver])).toEqual([['森車', '森母'], ['石川車', '石川母'], ['自車', '中村父']]);
+    expect(r.cars[0].riders.map((x) => x.name)).toEqual(['千尋', '青木母', 'はると', 'そうた']);
+    expect(r.cars[2].riders.map((x) => x.name)).toEqual(['中村母', 'ゆい']);
+  });
+  it('これまでの「【〇〇車】〇〇母、…」の書き方はそのまま読める', () => {
+    const r = pcs('【森車】森母、はると、そうた');
+    expect(r.cars[0].driver).toBe('森母');
+    expect(r.cars[0].riders).toHaveLength(2);
+  });
+});
