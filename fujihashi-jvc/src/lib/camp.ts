@@ -159,7 +159,7 @@ export function removeClubCost(d: AppData, expenseId: string) {
   d.expenses = d.expenses.filter((x) => x.id !== expenseId);
 }
 
-// ===== 合宿の収支報告書（名前は「確認欄の家庭名」と「支払い先」だけ出す） =====
+// ===== 合宿の収支報告書（名前は「確認欄の家庭名」だけ出す。支払い先は出さない） =====
 export interface ReportLine { item: string; unit: number; qty: number; amount: number }
 export interface CampReport {
   title: string;
@@ -213,7 +213,7 @@ export function campReport(d: AppData, c: Camp): CampReport {
   const costs = costTxs(d, c).map((t) => {
     const item = t.description.startsWith(prefix) ? t.description.slice(prefix.length) : t.description;
     const qty = t.qty && t.qty > 0 ? t.qty : 1;
-    return { item: t.counterparty && t.counterparty !== item ? `${item}（${t.counterparty}）` : item, unit: Math.round(t.amount / qty), qty, amount: t.amount };
+    return { item, unit: Math.round(t.amount / qty), qty, amount: t.amount };
   });
   const incomeTotal = income.reduce((a, l) => a + l.amount, 0);
   const costTotal = costs.reduce((a, l) => a + l.amount, 0);
@@ -234,7 +234,7 @@ export function campReport(d: AppData, c: Camp): CampReport {
 
   const club = clubCosts(d, c).map((e) => {
     const qty = e.qty && e.qty > 0 ? e.qty : 1;
-    return { item: e.purchaser && e.purchaser !== e.items ? `${e.items}（${e.purchaser}）` : e.items, unit: Math.round(e.amount / qty), qty, amount: e.amount };
+    return { item: e.items, unit: Math.round(e.amount / qty), qty, amount: e.amount };
   });
   const clubTotal = club.reduce((a, l) => a + l.amount, 0);
 

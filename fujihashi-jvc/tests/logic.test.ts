@@ -1176,9 +1176,9 @@ describe('合宿の収支報告書', () => {
     const r = campReport(d, c);
     expect(r.dates).toBe('2026年12月12日（土）〜13日（日）');
     expect(r.income).toEqual([{ item: '部員（個別）', unit: 15950, qty: 1, amount: 15950 }, { item: '部員', unit: 15000, qty: 11, amount: 165000 }]);
-    expect(r.costs[0]).toEqual({ item: '宿泊費（部員）（テストホテル）', unit: 10200, qty: 6, amount: 61200 });
+    expect(r.costs[0]).toEqual({ item: '宿泊費（部員）', unit: 10200, qty: 6, amount: 61200 });
     expect(r.incomeTotal - r.costTotal).toBe(29040);
-    expect(r.club).toEqual([{ item: '大会参加費（協会）', unit: 7500, qty: 1, amount: 7500 }]);
+    expect(r.club).toEqual([{ item: '大会参加費', unit: 7500, qty: 1, amount: 7500 }]);
     expect(r.checkNames).toEqual(['コーチ', '森', '青木']);
     expect(r.notes[0]).toContain('を部員毎に返金いたします');
     expect(JSON.stringify(r)).not.toContain('選手0');

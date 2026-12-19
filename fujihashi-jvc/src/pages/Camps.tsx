@@ -486,7 +486,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
 
         <Card title="📄 収支報告書">
           <div className="stack">
-            <div className="muted" style={{ fontSize: 13 }}>【集金】と【部費】の表、返金の※文、参加した家庭の確認欄が入った会計報告を、A4・1枚の Excel で出します。参加者の名前は出さず、人数だけを出します。</div>
+            <div className="muted" style={{ fontSize: 13 }}>【集金】と【部費】の表、返金の※文、参加した家庭の確認欄が入った会計報告を、A4・1枚の Excel で出します。参加者の名前や支払い先は出さず、人数と項目だけを出します。</div>
             <button className="btn primary" onClick={async () => download(`会計報告_${c.name || '合宿'}_${c.startDate}.xlsx`, await campReportXlsx(d, c))}>📄 収支報告書を出す（Excel）</button>
           </div>
         </Card>
