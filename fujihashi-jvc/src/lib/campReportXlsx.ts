@@ -11,7 +11,8 @@ export async function campReportXlsx(d: AppData, c: Camp): Promise<Blob> {
   const ws = wb.addWorksheet('会計報告', {
     pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } },
   });
-  ws.columns = [15, 9, 6, 11, 30, 9, 7, 11].map((width) => ({ width }));
+  // 確認欄を同じ幅の4マスにするため、A:B・C:D・E・F:H の幅の合計をそろえる（各25）
+  ws.columns = [14, 11, 7, 18, 25, 9, 6, 10].map((width) => ({ width }));
   const thin = { style: 'thin' as const, color: { argb: 'FF333333' } };
   const dashed = { style: 'dashed' as const, color: { argb: 'FF333333' } };
   const box = { top: thin, left: thin, bottom: thin, right: thin };
@@ -52,7 +53,7 @@ export async function campReportXlsx(d: AppData, c: Camp): Promise<Blob> {
     for (let j = 1; j <= 8; j++) Object.assign(cell(j), { alignment: { horizontal: 'center' }, font: { bold: true }, border: box, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F0F0' } } });
     cell(4).border = { ...box, right: dashed };
     n++;
-    ['項目', '単価', leftQty, '合計額', '項目', '単価', '人数・数', '合計額'].forEach((v, j) => {
+    ['項目', '単価', leftQty, '合計額', '項目', '単価', '数', '合計額'].forEach((v, j) => {
       const x = cell(j + 1);
       x.value = v;
       x.alignment = { horizontal: 'center' };
@@ -141,16 +142,16 @@ export async function campReportXlsx(d: AppData, c: Camp): Promise<Blob> {
   cell(1).value = '★上記報告を確認していただけましたらチェックして、未チェックの方にお渡しください。';
   cell(1).font = { size: 10 };
   n++;
-  const per = 4; // 1行に4人（8列を2列ずつ）
+  const per = 4; // 1行に4人。A:B・C:D・E・F:H は同じ幅
+  const spans: [number, number][] = [[1, 2], [3, 4], [5, 5], [6, 8]];
   for (let i = 0; i < r.checkNames.length; i += per) {
     for (let j = 0; j < per; j++) {
       const name = r.checkNames[i + j];
-      const c0 = j * 2 + 1;
-      ws.mergeCells(n, c0, n, c0 + 1);
-      cell(c0).value = name ? `${name}　□` : '';
-      cell(c0).alignment = { horizontal: 'center', vertical: 'middle' };
-      cell(c0).border = box;
-      cell(c0 + 1).border = box;
+      const [a, b] = spans[j];
+      if (b > a) ws.mergeCells(n, a, n, b);
+      cell(a).value = name ? `${name}　□` : '';
+      cell(a).alignment = { horizontal: 'center', vertical: 'middle' };
+      for (let k = a; k <= b; k++) cell(k).border = box;
     }
     row().height = 22;
     n++;
