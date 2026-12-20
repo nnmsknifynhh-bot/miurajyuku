@@ -2223,7 +2223,7 @@
     if (d.reports && d.reports.length) {
       b.append(el('h3', null, '🧑‍🏫 授業の報告'));
       const rl = el('div'); rl.style.cssText = 'display:grid;gap:4px;max-height:30vh;overflow:auto';
-      for (const r of d.reports) rl.append(el('div', null, `${Number(r.day.slice(5, 7))}/${Number(r.day.slice(8))}(${r.weekday})　${r.start}〜${r.end}　${r.grade}・${r.subject}　${r.status === 'approved' ? '✅ 勤怠に入りました' : '⏳ オーナーの確認まち'}`));
+      for (const r of d.reports) rl.append(el('div', null, `${Number(r.day.slice(5, 7))}/${Number(r.day.slice(8))}(${r.weekday})　${r.start}〜${r.end}　${r.grade}・${r.subject}${r.photo ? ' 📸' : ''}　${r.status === 'approved' ? '✅ 勤怠に入りました' : '⏳ オーナーの確認まち'}`));
       b.append(rl);
     }
     b.append(el('small', 'muted', 'まちがいがあれば、オーナーに伝えてください。'));
@@ -2249,10 +2249,21 @@
     const gi = el('input'); gi.maxLength = 20; gi.placeholder = '例：中2'; gi.value = f.lesson.grade; gi.setAttribute('list', dl('rp-grades', ['小学生', ...f.grades.filter(g => !/^小/.test(g))]));
     const si = el('input'); si.maxLength = 20; si.placeholder = '例：英語'; si.value = f.lesson.subject; si.setAttribute('list', dl('rp-subjects', ['英語', '数学', '国語', '理科', '社会', '算数', '英会話']));
     row('学年', gi); row('科目', si);
+    // 📸 板書の写真（なくても送れる）。生徒の顔・名前が写らないように
+    const pick = () => { const i = el('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); return i; };
+    const fi = pick(); fi.hidden = true;
+    const shot = el('button', 'btn small secondary', '📸 板書の写真を撮る'); shot.type = 'button'; shot.onclick = () => fi.click();
+    const prev = el('img'); prev.hidden = true; prev.style.cssText = 'max-width:100%;max-height:160px;border-radius:8px;margin-top:4px';
+    let photo = null;
+    fi.onchange = async () => { const f0 = fi.files && fi.files[0]; if (!f0) return; try { photo = await shrinkPhoto(f0); prev.src = URL.createObjectURL(photo); prev.hidden = false; shot.textContent = '📸 撮り直す'; } catch (e) { toast('写真を読みこめませんでした'); } };
+    row('板書', shot, fi); b.append(prev, el('small', 'muted', '生徒の顔や名前が写らないように撮ってください（写真はオーナーだけが見て、45日で消えます）'));
     if (f.reports.length) {
       b.append(el('small', 'muted', '今日の報告：'));
       for (const r of f.reports) {
         const line = el('div', 'gb-row'); line.append(el('span', null, `${r.start}〜${r.end}　${r.grade}・${r.subject}　${r.status === 'approved' ? '✅' : '⏳'}`));
+        if (!r.photo) { const pi = pick(); pi.hidden = true; const pb = el('button', 'btn small secondary', '📸 写真を足す'); pb.type = 'button'; pb.onclick = () => pi.click();
+          pi.onchange = async () => { const f0 = pi.files && pi.files[0]; if (!f0) return; try { await uploadPhoto(r.id, await shrinkPhoto(f0)); toast('📸 板書の写真を送りました'); dlg.close(); openReport(); } catch (e) { toast(e.message || '送れませんでした'); } };
+          line.append(pb, pi); } else line.append(el('span', null, '📸'));
         if (r.status === 'pending') { const x = el('button', 'btn small secondary', '消す'); x.type = 'button'; x.onclick = async () => { try { await api('DELETE', `/api/me/work/report/${r.id}`); dlg.close(); openReport(); } catch (e) { toast(e.message); } }; line.append(x); }
         b.append(line);
       }
@@ -2263,11 +2274,33 @@
     const ok = el('button', 'btn', '報告する'); ok.type = 'button';
     ok.onclick = async () => {
       ok.disabled = true;
-      try { await api('POST', '/api/me/work/report', { day: di.value, start: s1.value, end: e1.value, grade: gi.value, subject: si.value }); dlg.close(); toast('🧑‍🏫 授業の報告を送りました。オーナーが確認します', 4000); }
+      try {
+        const r = await api('POST', '/api/me/work/report', { day: di.value, start: s1.value, end: e1.value, grade: gi.value, subject: si.value });
+        let note = '';
+        if (photo) { try { await uploadPhoto(r.id, photo); note = '（板書の写真つき）'; } catch (e) { note = '（写真は送れませんでした。もう一度「📸 写真を足す」から）'; } }
+        dlg.close(); toast(`🧑‍🏫 授業の報告を送りました${note}。オーナーが確認します`, 5000);
+      }
       catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
     };
     acts.append(later, ok); b.append(acts);
     dlg.append(b); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
+  // 写真を小さくする（長いほうを1280px・JPEG）
+  function shrinkPhoto(file) {
+    return new Promise((res, rej) => {
+      const img = new Image(); img.onerror = rej;
+      img.onload = () => {
+        const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(img.src);
+        cv.toBlob(b => b ? res(b) : rej(new Error('写真を読みこめませんでした')), 'image/jpeg', 0.7);
+      };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  async function uploadPhoto(id, blob) {
+    const r = await fetch(`/api/me/work/report/${id}/photo`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob, credentials: 'same-origin' });
+    if (!r.ok) { let m = '写真を送れませんでした'; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
   }
   let lastRoomForReport = null;
   setInterval(() => {

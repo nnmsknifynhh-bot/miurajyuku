@@ -56,7 +56,7 @@ app.use('/api', (req, res, next) => {
     let sameOrigin = true;
     if (origin) { try { sameOrigin = new URL(origin).host === req.headers.host; } catch { sameOrigin = false; } }
     if (!sameOrigin) return res.status(403).json({ error: '不正なリクエストです' });
-    const isPhoto = (req.path === '/study/photo' || req.path === '/me/start-photo' || req.path === '/reading/writing') && req.is('image/jpeg');
+    const isPhoto = (req.path === '/study/photo' || req.path === '/me/start-photo' || req.path === '/reading/writing' || /^\/me\/work\/report\/\d+\/photo$/.test(req.path)) && req.is('image/jpeg');
     if (!req.is('application/json') && !isPhoto) return res.status(415).json({ error: '不正なリクエストです' });
   }
   next();
@@ -1205,6 +1205,14 @@ app.get('/api/me/work/report-form', auth.requireAuth, (req, res) => {
   res.json({ today, lesson: work.lessonDefault(req.user.id), grades: ganbari.GRADES, start: d ? d.start : null, end: d ? d.end : null, reports: (tm ? tm.reports : []).filter(r => r.day === today) });
 });
 app.post('/api/me/work/report', auth.requireAuth, (req, res) => { const r = work.addReport(req.user, req.body || {}); if (r.error) return bad(res, r.error); res.status(201).json(r); });
+app.post('/api/me/work/report/:id/photo', express.raw({ type: 'image/jpeg', limit: '700kb' }), auth.requireAuth, (req, res) => {
+  if (req.user.role !== 'teacher') return bad(res, '先生の機能です', 403);
+  const r = work.setReportPhoto(req.user, Number(req.params.id), req.body); if (r.error) return bad(res, r.error); res.json(r);
+});
+app.get('/api/work/report/:id/photo', auth.requireAuth, (req, res) => {
+  const jpg = work.reportPhoto(req.user, Number(req.params.id)); if (!jpg) return bad(res, '写真が見つかりません', 404);
+  res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'private, max-age=3600'); res.end(jpg);
+});
 app.delete('/api/me/work/report/:id', auth.requireAuth, (req, res) => { const r = work.deleteMyReport(req.user, Number(req.params.id)); if (r.error) return bad(res, r.error); res.json(r); });
 admin.put('/work/report/:id', requireOwner, (req, res) => { const r = work.decideReport(Number(req.params.id), req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 app.use('/api/admin', admin);

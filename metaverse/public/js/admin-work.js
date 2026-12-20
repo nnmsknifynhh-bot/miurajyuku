@@ -72,11 +72,14 @@
         const rb = el('div', 'gb-box');
         rb.append(el('b', null, `🧑‍🏫 講師室からの授業の報告${pend.length ? `（確認まち ${pend.length}件）` : ''}`));
         const tw = el('div', 'table-wrap'); const tb = el('table', 'logs'); const th = el('tr');
-        ['日付', '時間', '学年', '科目', '時給', ''].forEach(x => th.append(el('th', null, x))); tb.append(el('thead')); tb.firstChild.append(th);
+        ['日付', '時間', '学年', '科目', '板書', '時給', ''].forEach(x => th.append(el('th', null, x))); tb.append(el('thead')); tb.firstChild.append(th);
         const tbody = el('tbody');
         for (const r of reps) {
           const tr = el('tr');
           tr.append(el('td', null, `${md(r.day)}(${r.weekday})`), el('td', null, `${r.start}〜${r.end}`), el('td', null, r.grade), el('td', null, r.subject));
+          const tdP = el('td');
+          if (r.photo) { const pv = el('button', 'btn small secondary', '📸 見る'); pv.type = 'button'; pv.onclick = () => showPhoto(t, r); tdP.append(pv); } else tdP.append(el('span', 'muted', 'なし'));
+          tr.append(tdP);
           const tdR = el('td'), tdA = el('td');
           if (r.status === 'pending' && !locked) {
             const dayInfo = t.days.find(x => x.day === r.day);
@@ -155,6 +158,17 @@
     for (const day of d.closed) { const c = el('button', 'wk-day st-closed'); c.type = 'button'; c.append(el('b', null, md(day)), el('span', null, '休校 ×')); c.title = '休校をやめる'; c.onclick = () => call('PUT', '/api/admin/work/closed', { day, on: false }, '休校をやめました'); cl.append(c); }
     if (!d.closed.length) cl.append(el('span', 'muted', 'この月の休校はありません'));
     cs.append(cl); root.append(cs);
+
+    // ── 板書の写真を見る ──
+    function showPhoto(t, r) {
+      const dlg = el('dialog'); const b = el('div', 'dialog-body');
+      b.append(el('h2', null, `📸 ${t.name}先生　${md(r.day)}(${r.weekday}) ${r.start}〜${r.end}　${r.grade}・${r.subject}`));
+      const img = el('img'); img.src = `/api/work/report/${r.id}/photo`; img.alt = '板書の写真'; img.style.cssText = 'max-width:100%;max-height:70vh;border-radius:8px';
+      img.onerror = () => { img.replaceWith(el('p', 'muted', '写真が見つかりません（45日たって消えたかもしれません）')); };
+      const close = el('button', 'btn', 'とじる'); close.type = 'button'; close.onclick = () => dlg.close();
+      const acts = el('div', 'dialog-actions'); acts.append(close);
+      b.append(img, acts); dlg.append(b); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+    }
 
     // ── 1日を直すダイアログ ──
     function openDay(t, day, others) {

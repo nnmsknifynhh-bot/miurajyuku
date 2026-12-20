@@ -20,6 +20,7 @@ if (!db.prepare('PRAGMA table_info(work_days)').all().some(c => c.name === 'slot
 db.exec(`
 CREATE TABLE IF NOT EXISTS work_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, grade TEXT, subject TEXT, status TEXT NOT NULL DEFAULT 'pending', hourly INTEGER, created_at TEXT NOT NULL, decided_at TEXT, decided_by INTEGER);
 CREATE INDEX IF NOT EXISTS idx_work_reports_user ON work_reports(user_id, day);
+CREATE TABLE IF NOT EXISTS work_report_photos (report_id INTEGER PRIMARY KEY REFERENCES work_reports(id) ON DELETE CASCADE, jpg BLOB NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS work_lesson_defaults (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, grade TEXT, subject TEXT, updated_at TEXT NOT NULL);
 `);
 
@@ -89,7 +90,28 @@ function setLessonDefault(userId, b) {
   db.prepare('INSERT INTO work_lesson_defaults (user_id, grade, subject, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET grade = excluded.grade, subject = excluded.subject, updated_at = excluded.updated_at')
     .run(userId, cleanTxt(b && b.grade), cleanTxt(b && b.subject), now());
 }
-const reportView = (r) => ({ id: r.id, day: r.day, weekday: WD[weekdayOf(r.day)], start: r.start, end: r.end, minutes: span(r.start, r.end), grade: r.grade || '', subject: r.subject || '', status: r.status, hourly: r.hourly, createdAt: r.created_at });
+// 📸 板書の写真：報告1つに1枚（小さくした JPEG）。45日たったら自動で消す
+const PHOTO_DAYS = 45;
+const hasPhoto = (id) => !!db.prepare('SELECT 1 FROM work_report_photos WHERE report_id = ?').get(id);
+function setReportPhoto(user, id, buf) {
+  const r = db.prepare('SELECT * FROM work_reports WHERE id = ? AND user_id = ?').get(id, user.id);
+  if (!r || r.status === 'rejected') return { error: '報告が見つかりません' };
+  if (!Buffer.isBuffer(buf) || buf.length < 100 || buf[0] !== 0xff || buf[1] !== 0xd8) return { error: '写真が正しくありません' };
+  db.prepare('INSERT INTO work_report_photos (report_id, jpg, created_at) VALUES (?, ?, ?) ON CONFLICT(report_id) DO UPDATE SET jpg = excluded.jpg, created_at = excluded.created_at').run(id, buf, now());
+  return { ok: true };
+}
+/** 写真を見る：オーナーと、その報告の先生だけ */
+function reportPhoto(user, id) {
+  const r = db.prepare('SELECT user_id FROM work_reports WHERE id = ?').get(id);
+  if (!r || !(user.role === 'owner' || r.user_id === user.id)) return null;
+  const p = db.prepare('SELECT jpg FROM work_report_photos WHERE report_id = ?').get(id);
+  return p ? Buffer.from(p.jpg) : null;
+}
+function cleanupPhotos() {
+  db.prepare('DELETE FROM work_report_photos WHERE created_at < ?').run(new Date(Date.now() - PHOTO_DAYS * 86400e3).toISOString());
+}
+cleanupPhotos(); setInterval(cleanupPhotos, 6 * 3600e3).unref();
+const reportView = (r) => ({ photo: hasPhoto(r.id), id: r.id, day: r.day, weekday: WD[weekdayOf(r.day)], start: r.start, end: r.end, minutes: span(r.start, r.end), grade: r.grade || '', subject: r.subject || '', status: r.status, hourly: r.hourly, createdAt: r.created_at });
 /** 先生が講師室で授業の報告を入れる（日時・学年・科目） */
 function addReport(user, b) {
   if (!user || user.role !== 'teacher') return { error: '先生だけが報告できます' };
@@ -114,6 +136,7 @@ function deleteMyReport(user, id) {
   const r = db.prepare('SELECT * FROM work_reports WHERE id = ? AND user_id = ?').get(id, user.id);
   if (!r) return { error: '報告が見つかりません' };
   if (r.status !== 'pending') return { error: 'オーナーが確認ずみの報告は消せません' };
+  db.prepare('DELETE FROM work_report_photos WHERE report_id = ?').run(id);
   db.prepare('DELETE FROM work_reports WHERE id = ?').run(id);
   return { ok: true };
 }
@@ -128,6 +151,7 @@ function decideReport(id, b, actorId) {
   if (b.reject) {
     if (r.status === 'approved') return { error: '勤怠に入れた報告です。日付を押して直してください' };
     db.prepare("UPDATE work_reports SET status = 'rejected', decided_at = ?, decided_by = ? WHERE id = ?").run(now(), actorId, id);
+    db.prepare('DELETE FROM work_report_photos WHERE report_id = ?').run(id);
     audit(actorId, 'work.report_rejected', t.name, { day: r.day });
     return { ok: true };
   }
@@ -295,4 +319,4 @@ function csv(month) {
   } catch (e) { console.error('勤怠の時間割の読みこみに失敗:', e.message); }
 })();
 
-module.exports = { addReport, reportsOf, deleteMyReport, decideReport, lessonDefault, setLessonDefault, setTeacher, settingOf, teacherMonth, monthView, setDay, setClosed, confirm, csv, daysOfMonth };
+module.exports = { setReportPhoto, reportPhoto, PHOTO_DAYS, addReport, reportsOf, deleteMyReport, decideReport, lessonDefault, setLessonDefault, setTeacher, settingOf, teacherMonth, monthView, setDay, setClosed, confirm, csv, daysOfMonth };

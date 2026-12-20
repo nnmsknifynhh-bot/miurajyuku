@@ -184,3 +184,19 @@ test('講師室：先生が授業の報告（日時・学年・科目）→ オ�
   assert.equal(h.reports.length, 3);
   assert.equal(h.days.some(x => x.day === '2026-11-15'), false);
 });
+
+test('板書の写真：先生が自分の報告に1枚つける → オーナーと本人だけ見られる', async () => {
+  const r = (await http('POST', '/api/me/work/report', { day: '2026-11-29', start: '10:00', end: '12:00', grade: '中1', subject: '英語' }, haru.cookie)).data;
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 1)]);
+  const up = (cookie, body = jpg, id = r.id) => fetch(`${base}/api/me/work/report/${id}/photo`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', Cookie: cookie }, body }).then(x => x.status);
+  assert.equal(await up(haru.cookie, Buffer.from('not a jpeg, just some text that is long enough to pass the size check......................................................')), 400);
+  assert.equal(await up(aiju.cookie), 400, 'ほかの先生の報告にはつけられない');
+  assert.equal(await up(haru.cookie), 200);
+  const see = (cookie) => fetch(`${base}/api/work/report/${r.id}/photo`, { headers: { Cookie: cookie } }).then(async x => ({ status: x.status, len: (await x.arrayBuffer()).byteLength }));
+  assert.deepEqual(await see(owner), { status: 200, len: jpg.length });
+  assert.equal((await see(haru.cookie)).status, 200);
+  assert.equal((await see(aiju.cookie)).status, 404);
+  assert.equal((await see(stu.cookie)).status, 404);
+  const h = (await http('GET', '/api/admin/work?month=2026-11', null, owner)).data.teachers.find(t => t.id === haru.id);
+  assert.equal(h.reports.find(x => x.id === r.id).photo, true);
+});
