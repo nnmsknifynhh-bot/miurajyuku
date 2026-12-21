@@ -1,5 +1,5 @@
 import type { ActKind, Activity, AppData, Car, DayPage, DriverPayment, Rider, Role, Settings, Side } from './types';
-import { addTx, AppError } from './ledger';
+import { addTx, AppError, editTx, voidTx } from './ledger';
 import { classify, compact, matchPeople, type CarSplitResult, type RosterPerson } from './carParser';
 import type { ScheduleItem } from './scheduleParser';
 import { addDays, fmtDate, nowIso, today, uid } from './util';
@@ -259,6 +259,32 @@ export function handPrep(d: AppData, dayId: string, actId: string, dutyId: strin
   });
   du.handedTxId = tx.id;
   return tx;
+}
+
+/** 渡したあとの当番準備金を修正（名前・金額・渡した日）。出納帳の出金も同じに直し、修正履歴を残す */
+export function editPrep(d: AppData, dayId: string, actId: string, dutyId: string, patch: { name: string; amount: number; date: string }) {
+  const { act } = findAct(d, dayId, actId);
+  const du = act.duties.find((x) => x.id === dutyId);
+  if (!du) throw new AppError('当番が見つかりません');
+  const name = patch.name.trim();
+  if (!name) throw new AppError('当番の名前を入力してください');
+  const amount = Math.round(patch.amount);
+  if (!(amount > 0)) throw new AppError('金額を正しく入力してください');
+  du.name = name;
+  du.amount = amount;
+  const tx = du.handedTxId ? d.txs.find((t) => t.id === du.handedTxId && !t.voided) : undefined;
+  if (tx && (tx.counterparty !== name || tx.amount !== amount || tx.date !== patch.date)) {
+    editTx(d, tx.id, { counterparty: name, amount, date: patch.date }, '当番準備金の修正');
+  }
+}
+
+/** 「渡した」を取り消して、まだ渡していない状態に戻す */
+export function unhandPrep(d: AppData, dayId: string, actId: string, dutyId: string) {
+  const { act } = findAct(d, dayId, actId);
+  const du = act.duties.find((x) => x.id === dutyId);
+  if (!du?.handedTxId) throw new AppError('まだ渡していません');
+  if (d.txs.some((t) => t.id === du.handedTxId && !t.voided)) voidTx(d, du.handedTxId, '当番準備金の渡しを取り消し');
+  delete du.handedTxId;
 }
 
 // ---------- 配車表の取り込み ----------

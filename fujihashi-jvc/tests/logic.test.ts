@@ -1247,3 +1247,38 @@ describe('運転手への交通費を車ごとに計算', () => {
     expect(carFare(act, p)).toBe(800);
   });
 });
+
+import { editPrep, unhandPrep } from '../src/lib/day';
+describe('当番準備金の修正', () => {
+  const setup = () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.duties.length))!;
+    const act = day.activities.find((a) => a.duties.length)!;
+    const du = act.duties[0];
+    du.amount = 2000;
+    du.cancelled = false;
+    delete du.handedTxId;
+    const tx = handPrep(d, day.id, act.id, du.id, '2026-12-10');
+    return { d, day, act, du, tx };
+  };
+  it('渡したあとに金額・名前・日付を直すと出納帳も直る', () => {
+    const { d, day, act, du, tx } = setup();
+    const bal = balance(d);
+    editPrep(d, day.id, act.id, du.id, { name: '森母', amount: 3000, date: '2026-12-11' });
+    expect(du.name).toBe('森母');
+    expect(tx.amount).toBe(3000);
+    expect(tx.counterparty).toBe('森母');
+    expect(tx.date).toBe('2026-12-11');
+    expect(tx.revisions.length).toBe(1);
+    expect(balance(d)).toBe(bal - 1000);
+  });
+  it('「渡した」を取り消すと未渡しに戻り、もう一度渡せる', () => {
+    const { d, day, act, du, tx } = setup();
+    const bal = balance(d);
+    unhandPrep(d, day.id, act.id, du.id);
+    expect(tx.voided).toBeTruthy();
+    expect(du.handedTxId).toBeUndefined();
+    expect(balance(d)).toBe(bal + 2000);
+    expect(() => handPrep(d, day.id, act.id, du.id)).not.toThrow();
+  });
+});

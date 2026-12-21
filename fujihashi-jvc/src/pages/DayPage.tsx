@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '../store';
-import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
+import { Amt, Card, Field, Modal, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
-import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, driverFare, carFare, perCarMode, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, driverFare, carFare, perCarMode, duplicateIssues, fareNotice, fareStats, handPrep, editPrep, unhandPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
@@ -233,6 +233,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
   const noCollect = a.usesHighway === false && st.expected === 0 && !a.cars.some((c) => c.riders.some((r) => r.txId));
   const base = driverBase(a);
   const perCar = perCarMode(d);
+  const [editDuty, setEditDuty] = useState<string | null>(null);
   const dup = duplicateIssues(a.cars);
   // 同じ日に活動が1つだけなら見出しに活動名を繰り返さない
   const suffix = day.activities.length > 1 ? `（${actLabel(a)}）` : '';
@@ -287,6 +288,11 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
       </Card>
       {a.kind === 'camp' && a.campId && <CampSections id={a.campId} date={props.date} embedded />}
 
+      {editDuty && (() => {
+        const du = a.duties.find((x) => x.id === editDuty);
+        if (!du) return null;
+        return <PrepEditModal key={du.id} dayId={day.id} act={a} dutyId={du.id} onClose={() => setEditDuty(null)} />;
+      })()}
       <Card title={`🙋 当番と準備金${suffix}`}>
         <ul className="list">
           {a.duties.map((du) => (
@@ -306,7 +312,10 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                   取消を戻す
                 </button>
               ) : du.handedTxId ? (
-                <span className="chip ok">渡し済 {fmtDate(d.txs.find((t) => t.id === du.handedTxId)?.date)}</span>
+                <>
+                  <span className="chip ok">渡し済 {fmtDate(d.txs.find((t) => t.id === du.handedTxId)?.date)}</span>
+                  <button className="btn small" onClick={() => setEditDuty(du.id)}>修正</button>
+                </>
               ) : (
                 <>
                   <button className="pay" onClick={() => withUndo(`${du.name} に準備金を渡しました`, (x) => handPrep(x, day.id, a.id, du.id, date).id)}>
@@ -802,5 +811,50 @@ function CarFareFields(props: { act: Activity; p: DriverPayment; disabled: boole
       {p.carGasYen !== undefined && !c && <div className="muted" style={{ fontSize: 12 }}>ガソリン代は手で入れた金額です。</div>}
       <div className="meta">交通費（ガソリン＋高速）・<b>{fare === null ? '未入力' : yen(fare)}</b></div>
     </div>
+  );
+}
+
+/** 渡したあとの当番準備金を直す（名前・金額・渡した日、または「渡した」の取り消し） */
+function PrepEditModal(props: { dayId: string; act: Activity; dutyId: string; onClose: () => void }) {
+  const { data: d, update, toast } = useStore();
+  const du = props.act.duties.find((x) => x.id === props.dutyId)!;
+  const tx = d.txs.find((t) => t.id === du.handedTxId);
+  const [name, setName] = useState(du.name);
+  const [amount, setAmount] = useState<number | undefined>(tx?.amount ?? du.amount ?? undefined);
+  const [date, setDate] = useState(tx?.date ?? '');
+  const settled = d.prepSettlements.some((s) => s.dayId === props.dayId && compact(s.person) === compact(du.name));
+  const save = () => {
+    try {
+      update((x) => editPrep(x, props.dayId, props.act.id, du.id, { name, amount: amount ?? 0, date: date || tx?.date || '' }), '準備金を修正しました（出納帳も直しました）');
+      props.onClose();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const undo = () => {
+    if (!confirm(`${du.name} に渡した準備金 ${yen(tx?.amount ?? 0)} を「まだ渡していない」に戻しますか？\n出納帳の出金は取り消しになります（記録は残ります）。`)) return;
+    update((x) => unhandPrep(x, props.dayId, props.act.id, du.id), '「渡した」を取り消しました');
+    props.onClose();
+  };
+  return (
+    <Modal title="当番準備金の修正" onClose={props.onClose}>
+      <div className="stack">
+        <Field label="当番の名前">
+          <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <div className="row">
+          <Field label="渡した金額（円）">
+            <NumInput value={amount} onChange={setAmount} onClear={() => setAmount(undefined)} />
+          </Field>
+          <Field label="渡した日">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+        </div>
+        {settled && <div className="alert warn" style={{ display: 'block' }}>この当番の準備金は精算済みです。金額を変えると、差額が「未精算」に戻ります。経費の「準備金の差額精算」で精算し直してください。</div>}
+        <div className="muted" style={{ fontSize: 12 }}>保存すると、出納帳の出金も同じ内容に直します（修正履歴が残ります）。</div>
+        <button className="btn primary" onClick={save}>保存</button>
+        <button className="btn danger" onClick={undo}>「渡した」を取り消す（まだ渡していない）</button>
+      </div>
+    </Modal>
   );
 }
