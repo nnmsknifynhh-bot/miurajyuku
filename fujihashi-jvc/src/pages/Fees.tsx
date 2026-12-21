@@ -420,7 +420,10 @@ function FeeTransferCard(props: { date: string }) {
   const [amt, setAmt] = useState<Record<string, number>>({});
   const girls = d.side === 'girls';
   const transfers = (full.feeTransfers ?? []).filter((t) => !full.txs.some((x) => x.id === t.txId && x.voided));
-  if (!months.length) return null;
+  const [freeMonth, setFreeMonth] = useState(props.date.slice(0, 7));
+  const [freeAmt, setFreeAmt] = useState<number | undefined>(undefined);
+  // 女子はいつでも表示（男子がアプリで集金を記録していない月も、月と金額を入れて預かれる）
+  if (!months.length && !girls) return null;
   return (
     <Card title={girls ? '📥 男子から預かった月謝' : '📤 女子の会計係に渡した月謝'}>
       <ul className="list">
@@ -466,6 +469,29 @@ function FeeTransferCard(props: { date: string }) {
           );
         })}
       </ul>
+      {girls && (
+        <div className="stack" style={{ gap: 6, marginTop: months.length ? 10 : 0 }}>
+          <b style={{ fontSize: 14 }}>{months.length ? '上にない月・金額で預かったとき' : '男子から月謝を受け取ったら、月と金額を入れて押してください'}</b>
+          <div className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
+            <Field label="何月分">
+              <input type="month" value={freeMonth} onChange={(e) => e.target.value && setFreeMonth(e.target.value)} />
+            </Field>
+            <Field label="受け取った金額（円）">
+              <NumInput value={freeAmt} placeholder="金額" onChange={setFreeAmt} onClear={() => setFreeAmt(undefined)} />
+            </Field>
+          </div>
+          <button
+            className="btn ok"
+            disabled={!(freeAmt && freeAmt > 0)}
+            onClick={() => {
+              update((x) => void receiveBoysFees(x, freeMonth, freeAmt ?? 0, props.date), `${Number(freeMonth.slice(5))}月分 男子の月謝 ${yen(freeAmt ?? 0)} を預かりました`);
+              setFreeAmt(undefined);
+            }}
+          >
+            📥 {freeAmt ? yen(freeAmt) : ''} 男子から預かった
+          </button>
+        </div>
+      )}
       <div className="muted">{girls ? '預かった月謝は女子の現金残高に入金として記録されます（出納帳の科目「月謝預かり（男子から）」）。' : '女子の会計係が「預かった」を記録すると、ここに表示されます。'}</div>
     </Card>
   );
