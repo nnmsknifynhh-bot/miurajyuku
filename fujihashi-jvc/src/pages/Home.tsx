@@ -6,7 +6,7 @@ import { SyncBadge } from '../components/SyncCard';
 import { Amt, Card, TopBar } from '../components/ui';
 import { activeTxs, balance, CATEGORY_LABEL } from '../lib/ledger';
 import { outstanding } from '../lib/fees';
-import { actLabel, driverFare, fareStats, parkingDue } from '../lib/day';
+import { actLabel, driverFare, fareStats, perCarMode, parkingDue } from '../lib/day';
 import { prepGroups } from '../lib/expense';
 import { dayLabel } from '../lib/holidays';
 import { fmtDate, monthOf, today, yen } from '../lib/util';
@@ -23,7 +23,7 @@ export function useOutstanding() {
   const driversDue = acts.flatMap(({ day, act }) =>
     act.driverPay.payments.flatMap((p) => {
       if (!p.txId) {
-        const fare = driverFare(act, p);
+        const fare = driverFare(act, p, perCarMode(d));
         return [{ day, act, p, amount: fare === null ? null : fare + (p.parkingYen ?? 0) }];
       }
       const due = parkingDue(p);

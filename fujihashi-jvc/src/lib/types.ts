@@ -14,6 +14,8 @@ export interface Settings {
   recorderName: string;
   /** 男子・女子それぞれの会計係の名前（共有。集金お知らせの宛先などに使う） */
   accountants?: Partial<Record<Side, string>>;
+  /** 運転手への交通費を車ごとに計算する側（true）。未設定は基準車両と同額 */
+  driverPayPerCar?: Partial<Record<Side, boolean>>;
   fiscalStartMonth: number;
   /** 交通費（高速利用あり） */
   fareHighwayPlayer: number;
@@ -129,6 +131,12 @@ export interface DriverPayment {
   txId?: ID; // 交通費（＋駐車代）の支払い
   parkingTxId?: ID; // あとから駐車代だけを支払った記録
   parkingReceiptNo?: number; // P代レシートの番号
+  /** 車ごとに計算するとき: 走った距離（片道 km）・往復か・ガソリン代・計算内容・高速代 */
+  carKm?: number;
+  carRoundTrip?: boolean;
+  carGasYen?: number;
+  carGasCalc?: GasCalc;
+  carTollYen?: number;
 }
 
 export interface GasCalc { roundTrip: boolean; totalKm: number; kmPerL: number; pricePerL: number; exact?: number; result: number; at: string } // exact = 切り上げ前

@@ -1204,3 +1204,46 @@ describe('配車：車名の横の駐車場所の書き添え', () => {
     expect(r.cars[0].riders).toHaveLength(2);
   });
 });
+
+import { carFare, perCarMode } from '../src/lib/day';
+describe('運転手への交通費を車ごとに計算', () => {
+  const setup = () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.cars.length))!;
+    const act = day.activities.find((a) => a.cars.length)!;
+    syncDriverPayments(act);
+    d.settings.driverPayPerCar = { boys: true };
+    act.usesHighway = true;
+    return { d, day, act };
+  };
+  it('未設定なら 女子=車ごと・男子=基準車両と同額', () => {
+    const d = sampleData();
+    expect(perCarMode({ ...d, side: 'boys' })).toBe(false);
+    expect(perCarMode({ ...d, side: 'girls' })).toBe(true);
+    d.settings.driverPayPerCar = { girls: false };
+    expect(perCarMode({ ...d, side: 'girls' })).toBe(false);
+  });
+  it('車ごとにガソリン代＋高速代＋P代を支払う（基準車両の確定は不要）', () => {
+    const { d, day, act } = setup();
+    const [p1, p2] = act.driverPay.payments;
+    expect(() => payDriver(d, day.id, act.id, p1.id)).toThrow(/距離/);
+    p1.carGasYen = calcGas(40, true, 12, 169).result; // 80km ÷ 12 × 169 = 1127 → 1130
+    p1.carTollYen = 1520;
+    p1.parkingYen = 500;
+    p2.carGasYen = 650;
+    expect(p1.carGasYen).toBe(1130);
+    const bal = balance(d);
+    const t1 = payDriver(d, day.id, act.id, p1.id);
+    expect(t1.amount).toBe(1130 + 1520 + 500);
+    expect(t1.description).toMatch(/ガソリン1130円＋高速1520円＋駐車代500円/);
+    expect(payDriver(d, day.id, act.id, p2.id).amount).toBe(650);
+    expect(balance(d)).toBe(bal - 3150 - 650);
+  });
+  it('高速なしの活動では高速代0円（ガソリン代は払う）', () => {
+    const { act } = setup();
+    const p = act.driverPay.payments[0];
+    Object.assign(p, { carGasYen: 800, carTollYen: 1500 });
+    act.usesHighway = false;
+    expect(carFare(act, p)).toBe(800);
+  });
+});

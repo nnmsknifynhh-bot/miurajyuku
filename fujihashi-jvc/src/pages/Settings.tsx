@@ -11,6 +11,7 @@ import { feeTable, feesToCash } from '../lib/fees';
 import { Check } from '../components/ui';
 import { sampleData } from '../lib/sample';
 import { currentFiscal } from '../lib/ledger';
+import { perCarMode } from '../lib/day';
 import type { AppData, DueRule, Settings } from '../lib/types';
 import { SIDE_LABEL } from '../lib/types';
 import { fiscalRange, today } from '../lib/util';
@@ -148,6 +149,14 @@ export function SettingsPage() {
               </a>
               。燃費12km/Lは仮の目安です（ミニバンの実燃費はおおむね10〜12km/L、ハイブリッドは17〜20km/L程度）。チームで決めた値に変更してください。計算済みの遠征の金額は、設定を変えても変わりません。
             </div>
+            <Field label={`運転手への交通費の決め方（${SIDE_LABEL[d.side ?? 'boys']}）`}>
+              <Seg
+                value={perCarMode(d) ? 'car' : 'ref'}
+                onChange={(v) => set((x) => void (x.driverPayPerCar = { ...x.driverPayPerCar, [d.side ?? 'boys']: v === 'car' }))}
+                options={[['ref', '基準車両と同額'], ['car', '車ごとに計算']]}
+              />
+            </Field>
+            <div className="muted" style={{ fontSize: 12 }}>「車ごとに計算」は、運転手ごとに走った距離からガソリン代を計算し、高速代も車ごとに入れます。男子・女子で別々に選べます。</div>
             <Field label="基準車両に乗る指導者の名前（1人。例: 咲乃）">
               <input type="text" value={s.referencePerson} onChange={(e) => set((x) => void (x.referencePerson = e.target.value))} />
             </Field>

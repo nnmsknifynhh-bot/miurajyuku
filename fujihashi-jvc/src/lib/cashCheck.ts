@@ -2,7 +2,7 @@
 // 「記録し忘れ」の候補（未集金・未払いのまま残っている項目）と、記録ミスのよくある形を差額から探す。
 import type { AppData, Tx } from './types';
 import { activeTxs, balance, CATEGORY_LABEL } from './ledger';
-import { actLabel, driverFare, fareStats, parkingDue } from './day';
+import { actLabel, driverFare, fareStats, perCarMode, parkingDue } from './day';
 import { prepGroups } from './expense';
 import { feesToCash, joinAmount, joinDue, JOIN_LABEL, outstanding } from './fees';
 import { campStats } from './camp';
@@ -96,7 +96,7 @@ export function pendingCandidates(d: AppData, t = today()): Candidate[] {
       for (const du of act.duties) if (!du.cancelled && !du.handedTxId && (du.amount ?? 0) > 0) out.push({ dir: 'out', group: '当番準備金', label: `${name}：${du.name}`, amount: du.amount!, link });
       for (const p of act.driverPay.payments) {
         if (!p.txId) {
-          const fare = driverFare(act, p);
+          const fare = driverFare(act, p, perCarMode(d));
           if (fare !== null && fare + (p.parkingYen ?? 0) > 0) out.push({ dir: 'out', group: '運転手への交通費', label: `${name}：${p.driverName}`, amount: fare + (p.parkingYen ?? 0), link });
         } else if (parkingDue(p) > 0) out.push({ dir: 'out', group: '運転手への交通費', label: `${name}：${p.driverName}（P代）`, amount: parkingDue(p), link });
       }

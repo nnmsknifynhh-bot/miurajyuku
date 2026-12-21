@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
-import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, driverFare, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
+import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, driverFare, carFare, perCarMode, duplicateIssues, fareNotice, fareStats, handPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
 import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
 import { compact } from '../lib/carParser';
-import type { ActKind, Activity, AppData, DayPage as Day, GasCalc, Role } from '../lib/types';
+import type { ActKind, Activity, AppData, DayPage as Day, DriverPayment, GasCalc, Role } from '../lib/types';
 import { newCamp } from '../lib/camp';
 import { CampSections } from './Camps';
 import { fmtDate, uid, yen } from '../lib/util';
@@ -232,6 +232,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
   // 高速なし（集金0円）で集金記録もなければ、配車欄は名前と分類だけにする
   const noCollect = a.usesHighway === false && st.expected === 0 && !a.cars.some((c) => c.riders.some((r) => r.txId));
   const base = driverBase(a);
+  const perCar = perCarMode(d);
   const dup = duplicateIssues(a.cars);
   // 同じ日に活動が1つだけなら見出しに活動名を繰り返さない
   const suffix = day.activities.length > 1 ? `（${actLabel(a)}）` : '';
@@ -465,6 +466,12 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
       {a.cars.length > 0 && (
         <Card title={`⛽ 運転手への交通費${suffix}（遠征後に現金で）`}>
           <div className="stack">
+            {perCar ? (
+              <div className="alert info" style={{ display: 'block' }}>
+                <b>車ごとに計算</b>：運転手ごとに走った距離（片道）を入れると、ガソリン代を「距離 × 2（往復）÷ 燃費 {s.gasKmPerL}km/L × {s.gasPricePerL}円/L」で計算し、10円単位に切り上げます。高速代も車ごとに入れてください。
+              </div>
+            ) : (
+              <>
             <Field label={`基準車両（${s.referencePerson}さんが乗った車）`}>
               <select value={a.driverPay.refCarId ?? ''} className={a.driverPay.refCarId ? '' : 'needs'} disabled={a.driverPay.confirmed} onChange={(e) => mut((x) => void (x.driverPay.refCarId = e.target.value || undefined))}>
                 <option value="">要確認（選んでください）</option>
@@ -519,10 +526,12 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                 基準車両の金額を確定
               </button>
             )}
+              </>
+            )}
             <ul className="list">
-              <li className="muted" style={{ borderTop: 0 }}>P代（駐車代）は運転手ごとに入力し、交通費と一緒に支払います。支払後に直すときは、出納帳でその支払いを取り消してから入力し直してください。</li>
+              <li className="muted" style={{ borderTop: 0 }}>{perCar ? 'ガソリン代・高速代・' : ''}P代（駐車代）は運転手ごとに入力し、交通費と一緒に支払います。支払後に直すときは、出納帳でその支払いを取り消してから入力し直してください。</li>
               {a.driverPay.payments.map((p) => {
-                const fare = driverFare(a, p);
+                const fare = driverFare(a, p, perCar);
                 const parking = p.parkingYen ?? 0;
                 const total = fare === null ? null : fare + parking;
                 const paidTx = d.txs.find((t) => t.id === p.txId);
@@ -532,6 +541,10 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                   <li key={p.id} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
                     <div>
                       <div className="title">{p.driverName}</div>
+                      {perCar ? (
+                        <CarFareFields act={a} p={p} disabled={!!p.txId} onChange={setP} />
+                      ) : (
+                      <>
                       <div className="meta">
                         {p.amountOverride !== undefined ? '交通費（個別）' : p.tollOverride !== undefined && a.usesHighway !== false ? `交通費（高速代だけ個別 ${yen(p.tollOverride)}）` : '交通費は基準車両と同額'}・<b>{fare === null ? '未確定' : yen(fare)}</b>
                       </div>
@@ -543,6 +556,8 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                           </span>
                           <span>円</span>
                         </label>
+                      )}
+                      </>
                       )}
                     </div>
                     <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end', gap: 10 }}>
@@ -579,7 +594,7 @@ function ActivitySection(props: { day: Day; act: Activity; date: string; mut: Ac
                             <span style={{ fontSize: 18 }}>{yen(paidTx.amount)}</span>
                           </div>
                         ) : total === null ? (
-                          <div className="chip warn" style={{ width: '100%', padding: '10px 4px', whiteSpace: 'normal' }}>金額を確定すると支払えます</div>
+                          <div className="chip warn" style={{ width: '100%', padding: '10px 4px', whiteSpace: 'normal' }}>{perCar ? '距離（ガソリン代）を入れると支払えます' : '金額を確定すると支払えます'}</div>
                         ) : (
                           <button
                             className="btn ok"
@@ -729,6 +744,63 @@ function FareNotice({ text }: { text: string }) {
           LINEで送る
         </a>
       </div>
+    </div>
+  );
+}
+
+/** 車ごとに計算するときの、運転手1人分の距離・ガソリン代・高速代 */
+function CarFareFields(props: { act: Activity; p: DriverPayment; disabled: boolean; onChange: (fn: (y: DriverPayment) => void) => void }) {
+  const { data: d } = useStore();
+  const { act, p, disabled, onChange } = props;
+  const s = d.settings;
+  const rt = p.carRoundTrip ?? true;
+  const recalc = (y: DriverPayment, km: number | undefined, roundTrip: boolean) => {
+    y.carKm = km;
+    y.carRoundTrip = roundTrip;
+    try {
+      if (!km) throw new Error();
+      const c = calcGas(km, roundTrip, s.gasKmPerL, s.gasPricePerL);
+      y.carGasCalc = { ...c, at: new Date().toISOString() };
+      y.carGasYen = c.result;
+    } catch {
+      delete y.carGasCalc;
+      delete y.carGasYen;
+    }
+  };
+  const fare = carFare(act, p);
+  const c = p.carGasCalc;
+  return (
+    <div className="stack" style={{ gap: 6, marginTop: 4 }}>
+      <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end', gap: 8 }}>
+        <label className="field" style={{ flex: '1 1 0', minWidth: 0 }}>
+          走った距離（片道 km）
+          <NumInput value={p.carKm} step={0.1} disabled={disabled} onChange={(n) => onChange((y) => recalc(y, n, rt))} onClear={() => onChange((y) => recalc(y, undefined, rt))} />
+        </label>
+        <div style={{ flex: '1 1 0', minWidth: 0 }}>
+          <Seg value={rt ? 'rt' : 'ow'} onChange={(v) => !disabled && onChange((y) => recalc(y, p.carKm, v === 'rt'))} options={[['rt', '往復'], ['ow', '片道']]} />
+        </div>
+      </div>
+      <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end', gap: 8 }}>
+        <label className="field" style={{ flex: '1 1 0', minWidth: 0 }}>
+          ⛽ ガソリン代（円）
+          <NumInput value={p.carGasYen} disabled={disabled} onChange={(n) => onChange((y) => void ((y.carGasYen = Math.max(0, Math.round(n))), delete y.carGasCalc))} onClear={() => onChange((y) => void (delete y.carGasYen, delete y.carGasCalc))} />
+        </label>
+        <label className="field" style={{ flex: '1 1 0', minWidth: 0 }}>
+          🛣 高速代（往復・円）
+          {act.usesHighway === false ? (
+            <input type="text" value="高速なし（0円）" disabled />
+          ) : (
+            <NumInput value={p.carTollYen} placeholder="0" disabled={disabled} onChange={(n) => onChange((y) => void (y.carTollYen = Math.max(0, Math.round(n))))} onClear={() => onChange((y) => void delete y.carTollYen)} />
+          )}
+        </label>
+      </div>
+      {c && (
+        <div className="muted" style={{ fontSize: 12 }}>
+          計算: {c.totalKm}km（{c.roundTrip ? '往復' : '片道'}）÷ {c.kmPerL}km/L × {c.pricePerL}円/L = {c.exact !== undefined && c.exact !== c.result ? `${yen(c.exact)} → 10円単位に切り上げ ` : ''}{yen(c.result)}
+        </div>
+      )}
+      {p.carGasYen !== undefined && !c && <div className="muted" style={{ fontSize: 12 }}>ガソリン代は手で入れた金額です。</div>}
+      <div className="meta">交通費（ガソリン＋高速）・<b>{fare === null ? '未入力' : yen(fare)}</b></div>
     </div>
   );
 }

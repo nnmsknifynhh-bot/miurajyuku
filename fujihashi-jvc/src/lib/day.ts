@@ -136,9 +136,22 @@ export function driverBase(act: Activity): number | null {
   return (p.gasYen ?? 0) + tollYen(act);
 }
 
-/** その運転手に払う交通費（個別金額 → 高速代だけ個別 → 基準車両と同額 の順） */
-export function driverFare(act: Activity, p: DriverPayment): number | null {
+/** 運転手への交通費を車ごとに計算する側か（未設定なら 女子=車ごと・男子=基準車両と同額） */
+export function perCarMode(d: AppData): boolean {
+  const side = d.side ?? 'boys';
+  return d.settings.driverPayPerCar?.[side] ?? side === 'girls';
+}
+
+/** 車ごと: その車のガソリン代＋高速代（高速なしの活動は高速代0円） */
+export function carFare(act: Activity, p: DriverPayment): number | null {
+  if (p.carGasYen === undefined) return null;
+  return p.carGasYen + (act.usesHighway === false ? 0 : (p.carTollYen ?? 0));
+}
+
+/** その運転手に払う交通費（個別金額 → 車ごと → 高速代だけ個別 → 基準車両と同額 の順） */
+export function driverFare(act: Activity, p: DriverPayment, perCar = false): number | null {
   if (p.amountOverride !== undefined) return p.amountOverride;
+  if (perCar) return carFare(act, p);
   const base = driverBase(act);
   if (base === null) return null;
   if (p.tollOverride !== undefined && act.usesHighway !== false) return base - tollYen(act) + p.tollOverride;
@@ -163,16 +176,21 @@ export function payDriver(d: AppData, dayId: string, actId: string, paymentId: s
   const p = act.driverPay.payments.find((x) => x.id === paymentId);
   if (!p) throw new AppError('支払い先が見つかりません');
   if (p.txId) throw new AppError('すでに支払い済みです');
-  const fare = driverFare(act, p);
-  if (fare === null) throw new AppError('基準車両のガソリン代・高速代を確定してください');
+  const perCar = perCarMode(d);
+  const fare = driverFare(act, p, perCar);
+  if (fare === null) throw new AppError(perCar ? '走った距離（ガソリン代）を入れてください' : '基準車両のガソリン代・高速代を確定してください');
   const parking = p.parkingYen ?? 0;
+  const toll = act.usesHighway === false ? 0 : (p.carTollYen ?? 0);
+  const breakdown = perCar && p.amountOverride === undefined
+    ? `（ガソリン${p.carGasYen}円${toll ? `＋高速${toll}円` : ''}${parking ? `＋駐車代${parking}円` : ''}）`
+    : parking ? `（交通費${fare}円＋駐車代${parking}円）` : '';
   const tx = addTx(d, {
     date,
     counterparty: p.driverName,
     amount: fare + parking,
     direction: 'out',
     category: 'driver',
-    description: `${fmtDate(day.date)} ${actLabel(act)} 運転手交通費${parking ? `（交通費${fare}円＋駐車代${parking}円）` : ''}`,
+    description: `${fmtDate(day.date)} ${actLabel(act)} 運転手交通費${breakdown}`,
     related: { kind: 'day', id: day.id, subId: p.id, activityId: act.id },
     sourceKey: `driver:${day.id}:${p.id}`,
   });
@@ -440,7 +458,7 @@ export function fareBalance(d: AppData, act: Activity) {
   for (const p of act.driverPay.payments) {
     if (p.txId) plannedPay! += d.txs.find((t) => t.id === p.txId)?.amount ?? 0;
     else {
-      const f = driverFare(act, p);
+      const f = driverFare(act, p, perCarMode(d));
       if (f === null) plannedPay = null;
       else if (plannedPay !== null) plannedPay += f + (p.parkingYen ?? 0);
     }
