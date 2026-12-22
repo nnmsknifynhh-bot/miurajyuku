@@ -62,7 +62,8 @@ test('セキュリティヘッダー（CSP・クリックジャッキング対�
     const r = await http('GET', p);
     const csp = r.headers.get('content-security-policy');
     assert.match(csp, /default-src 'self'/, p);
-    assert.match(csp, /script-src 'self'(;|$)/, `${p}: インラインスクリプト禁止`);
+    assert.match(csp, /script-src 'self'( 'wasm-unsafe-eval')?(;|$)/, `${p}: インラインスクリプト禁止（WebAssembly だけ許す）`);
+    assert.doesNotMatch(csp, /'unsafe-inline'| 'unsafe-eval'/, `${p}: unsafe-inline・unsafe-eval は許さない`);
     assert.match(csp, /frame-ancestors 'none'/, p);
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff', p);
     assert.equal(r.headers.get('x-frame-options'), 'DENY', p);

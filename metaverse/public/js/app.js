@@ -155,6 +155,7 @@
     const data = await api('GET', '/api/me');
     state.user = data.user; state.rooms = data.rooms;
     state.studyPhotos = !!(data.features && data.features.studyPhotos);
+    state.faceTrial = !!(data.features && data.features.faceTrial);
     state.closed = data.closed || null;
     state.trial = data.trial || null;
     state.onboard = data.onboard || { tourSeen: true, firstDay: null };
@@ -169,6 +170,7 @@
     state.call = window.ClassCall.create({ socket, getState: () => state, toast });
     state.pc = window.PrivateCall.create({ socket, getState: () => state, toast });
     state.sc = window.StudyCam.create({ socket, getState: () => state, toast });
+    if (window.FaceTrial && !state.ft) state.ft = window.FaceTrial.create({ socket, getState: () => state }); // 🧪 顔の読み取りのお試し（画面には何も出ない）
     state.gb = window.GanbariUI.create({ api, toast, getState: () => state });
     state.gb.refreshForest();
     let lastForest = 0;

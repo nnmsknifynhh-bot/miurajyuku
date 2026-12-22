@@ -480,6 +480,51 @@
     }
     box.append(tl);
   }
+  // 🧪 顔の読み取りのお試し：端末ごとの重さ・動いたか（生徒の画面・時間には何もしない）
+  function deviceOf(ua) {
+    ua = String(ua || '');
+    const ios = ua.match(/OS (\d+)[_.](\d+)(?:[_.]\d+)? like Mac OS X/);
+    const kind = /iPad/.test(ua) || (/Macintosh/.test(ua) && /Mobile/.test(ua)) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'Chromebook' : /Mac OS X/.test(ua) ? 'Mac' : 'その他';
+    const browser = /CriOS|Chrome\//.test(ua) && !/Edg\//.test(ua) ? 'Chrome' : /Edg\//.test(ua) ? 'Edge' : /Safari\//.test(ua) ? 'Safari' : '';
+    return kind + (ios ? ` iOS ${ios[1]}.${ios[2]}` : '') + (browser ? `・${browser}` : '');
+  }
+  async function faceTrialBox() {
+    const c = el('div', 'room-box'); c.style.gridColumn = '1 / -1'; // 表があるので横いっぱいに
+    c.append(el('h3', null, '🧪 顔の読み取りのお試し（モーションキャプチャーの下調べ）'));
+    c.append(el('div', 'muted', '見守りカメラがオンの生徒の端末で、8秒に1回「顔が写っているか」を端末の中だけで読み取り、重さ（1回にかかった時間）と、動いたかどうかだけを記録します。映像・写真はどこにも送りません。生徒の画面・自習時間・ポイントには何もしません。1回0.4秒以上かかる重い端末は、自動でやめます。'));
+    let d = { on: false, rows: [] };
+    try { d = await api('GET', '/api/admin/face-trial'); } catch (e) {}
+    const r = el('div', 'cap-row');
+    const b = el('button', 'btn small' + (d.on ? ' danger' : ''), d.on ? 'オフにする' : 'オンにする');
+    r.append(el('b', null, d.on ? '現在：オン' : '現在：オフ'), b);
+    b.onclick = async () => {
+      try { await api('PATCH', '/api/admin/settings', { faceTrial: !d.on }); toast(!d.on ? 'お試しをオンにしました' : 'お試しをオフにしました'); loadRooms(); }
+      catch (e) { toast(e.message); }
+    };
+    c.append(r);
+    if (!d.rows.length) { c.append(el('div', 'muted', 'まだ記録はありません。見守りカメラをオンにした生徒が自習すると、ここに出ます。')); return c; }
+    const ok = d.rows.filter(x => x.ok && !x.heavy).length, heavy = d.rows.filter(x => x.heavy).length, ng = d.rows.filter(x => !x.ok).length;
+    c.append(el('div', null, `まとめ：${d.rows.length}台のうち ✅ 動いた ${ok}台・🐢 重いのでやめた ${heavy}台・❌ 動かない ${ng}台`));
+    const wrap = el('div'); wrap.style.overflowX = 'auto'; const t = el('table', 'logs');
+    const hr = el('tr'); ['生徒', '端末', '結果', '1回にかかった時間', '顔が写っていた割合', '電池', '最後の記録'].forEach(h => hr.append(el('th', null, h)));
+    t.append(hr);
+    for (const x of d.rows) {
+      const tr = el('tr');
+      const res = !x.ok ? `❌ 動かない${x.err ? '（' + x.err + '）' : ''}` : x.heavy ? '🐢 重いのでやめた' : '✅ 動いた';
+      const ms = x.avgMs == null ? '−' : `平均 ${x.avgMs}ms・最大 ${x.maxMs}ms（${x.samples}回）`;
+      const face = x.samples ? `${Math.round(x.faceSamples / x.samples * 100)}%` : '−';
+      const batt = x.battStart != null && x.battNow != null ? `${x.battStart}% → ${x.battNow}%（${x.minutes}分）` : 'わからない';
+      const at = new Date(x.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      [`${x.name}（${x.grade || ''}）`, deviceOf(x.ua) + (x.simd === false ? '・古い方式' : ''), res, ms, face, batt, at].forEach(v => tr.append(el('td', null, v)));
+      t.append(tr);
+    }
+    wrap.append(t); c.append(wrap);
+    const clr = el('button', 'btn small', '記録を消す');
+    clr.onclick = async () => { if (!confirm('お試しの記録をすべて消しますか？')) return; try { await api('DELETE', '/api/admin/face-trial'); toast('記録を消しました'); loadRooms(); } catch (e) { toast(e.message); } };
+    c.append(clr);
+    return c;
+  }
+
   async function loadRooms() {
     loadSchools();
     let rooms;
@@ -546,6 +591,8 @@
       };
       c4.append(r4);
       box.append(c4);
+      // 🧪 顔の読み取りのお試し（モーションキャプチャーの下調べ）
+      box.append(await faceTrialBox());
     }
     for (const r of rooms) {
       const card = el('div', 'room-box');

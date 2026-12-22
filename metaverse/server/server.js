@@ -22,6 +22,7 @@ const SchoolMap = require('../public/shared/map.js');
 const kanken = require('./kanken');
 const scores = require('./scores');
 const prep = require('./prep');
+const facetrial = require('./facetrial');
 
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
@@ -31,7 +32,8 @@ if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PRO
 // ── セキュリティヘッダー ──
 app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy', [
-    "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: blob:",
+    // 'wasm-unsafe-eval'：顔の読み取りのお試し（MediaPipe）が WebAssembly を使うため。外のスクリプトは今まで通り許さない
+    "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self'", "img-src 'self' data: blob:",
     "media-src 'self' blob:", `connect-src 'self' ws://${req.headers.host} wss://${req.headers.host} ${livekit.cspSources().join(' ')}`.trim(), "font-src 'self'", "object-src 'none'",
     // 音声の採点（Microsoft）のしくみが、タイマー用の小さな Worker を data: で作る。古い iPad の Safari は、許していないと SecurityError で止まる
     "worker-src 'self' data: blob:", "child-src 'self' data: blob:",
@@ -165,7 +167,7 @@ app.post('/api/logout', (req, res) => {
 app.get('/api/me', auth.requireAuth, (req, res) => {
   res.json({
     user: publicUser(req.user), rooms: listRooms(req.user),
-    features: { classCall: livekit.enabled, studyPhotos: realtime.studyPhotosEnabled() },
+    features: { classCall: livekit.enabled, studyPhotos: realtime.studyPhotosEnabled(), faceTrial: facetrial.enabled() },
     // 保護者会の時間は、生徒は入れない
     trial: req.user.trial_until ? { until: req.user.trial_until, inviter: (db.prepare('SELECT display_name FROM users WHERE id = ?').get(referral.referrerOf(req.user.id)) || {}).display_name || null } : null,
     closed: req.user.role === 'student' && parents.meetingOn() ? `今は保護者会です。${parents.getMeeting().end}から入れます` : null,
@@ -508,6 +510,12 @@ app.post('/api/parent/quiz/answer', auth.requireAuth, requireParent, (req, res) 
 });
 
 // 👑 VIP席：えらべる席と、いまの状態
+// 端末から届く、お試しの記録（重さ・動いたか）。映像は届かない
+app.post('/api/me/face-trial', auth.requireAuth, (req, res) => {
+  const err = facetrial.report(req.user, req.body);
+  if (err) return bad(res, err, 400);
+  res.json({ ok: true });
+});
 app.get('/api/me/myseat', auth.requireAuth, (req, res) => {
   const st = myseat.statusOf(req.user.id);
   if (!st) return bad(res, '生徒の機能です', 403);
@@ -1136,8 +1144,11 @@ admin.delete('/kanken/questions/:id', requireOwner, (req, res) => {
 
 // 塾全体の設定（オーナーのみ）
 admin.get('/settings', requireOwner, (req, res) => {
-  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn(), presenceCheck: realtime.presenceOn() });
+  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn(), presenceCheck: realtime.presenceOn(), faceTrial: facetrial.enabled() });
 });
+// 🧪 顔の読み取りのお試し：端末ごとの記録（オーナーだけ）
+admin.get('/face-trial', requireOwner, (req, res) => res.json({ on: facetrial.enabled(), rows: facetrial.list() }));
+admin.delete('/face-trial', requireOwner, (req, res) => { facetrial.clear(); audit(req.user.id, 'face_trial.clear', null, null, req.ip); res.json({ ok: true }); });
 // 入室前の写真の一覧（オーナーだけ）。?day=YYYY-MM-DD（なければ今日）
 admin.get('/start-photos', requireOwner, async (req, res) => {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.day || '')) ? String(req.query.day) : ganbari.jst().day;
@@ -1170,7 +1181,12 @@ admin.patch('/settings', requireOwner, (req, res) => {
     setSetting('start_photo', req.body.startPhoto ? '1' : '0');
     audit(req.user.id, 'settings.start_photo', req.body.startPhoto ? 'on' : 'off', null, req.ip);
   }
-  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn(), presenceCheck: realtime.presenceOn() });
+  if (typeof req.body.faceTrial === 'boolean') {
+    setSetting('face_trial', req.body.faceTrial ? '1' : '0');
+    realtime.emitAll('face-trial', { on: req.body.faceTrial });
+    audit(req.user.id, 'settings.face_trial', req.body.faceTrial ? 'on' : 'off', null, req.ip);
+  }
+  res.json({ studyPhotos: realtime.studyPhotosEnabled(), startPhoto: startphoto.enabledNow(), ownerPatrol: realtime.patrolOn(), presenceCheck: realtime.presenceOn(), faceTrial: facetrial.enabled() });
 });
 
 admin.get('/logs', requireOwner, (req, res) => {
@@ -1223,6 +1239,16 @@ app.use('/api', (req, res) => bad(res, '見つかりません', 404));
 const LK_DIST = path.join(path.dirname(require.resolve('livekit-client')), '');
 app.get(['/vendor/livekit-client.umd.js', '/vendor/livekit-client.umd.js.map'], (req, res) => {
   res.sendFile(path.join(LK_DIST, path.basename(req.path)), { maxAge: '1d' });
+});
+// 🧪 顔の読み取りのお試し（MediaPipe）：本体と WebAssembly は node_modules から配る（決まったファイルだけ）
+const MP_DIST = path.dirname(require.resolve('@mediapipe/tasks-vision'));
+const MP_FILES = { 'vision_bundle.mjs': 'text/javascript', 'wasm/vision_wasm_internal.js': 'text/javascript', 'wasm/vision_wasm_internal.wasm': 'application/wasm',
+  'wasm/vision_wasm_nosimd_internal.js': 'text/javascript', 'wasm/vision_wasm_nosimd_internal.wasm': 'application/wasm' };
+app.get(/^\/vendor\/mediapipe\/(vision_bundle\.mjs|wasm\/vision_wasm(?:_nosimd)?_internal\.(?:js|wasm))$/, (req, res) => {
+  const f = req.params[0];
+  if (!MP_FILES[f]) return res.status(404).end();
+  res.type(MP_FILES[f]);
+  res.sendFile(path.join(MP_DIST, f), { maxAge: '7d' });
 });
 app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], index: 'index.html' }));
 

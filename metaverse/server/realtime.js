@@ -1577,4 +1577,5 @@ module.exports = {
   shownToday, refreshMoms, parentMeetingChanged, mendanChanged, referralRewarded, broadcastMySeats, blackboardChanged,
   isQuickRejoin, forgetUser, activityResult, patrolOn, presenceOn, _patrolPos: (t) => patrolPos(t), refreshGanbari, refreshBirthday, refreshAllGanbari, _online: online,
   storeStudyPhoto, getStudyPhoto, studyPhotoTimes, canViewStudyPhotos, setStudyPhotosFeature, studyPhotosEnabled,
+  emitAll: (ev, data) => { if (io) io.emit(ev, data); },
   attach, kick, refreshUser, refreshRooms, presence, roomCounts, classState, endClass, endCallOf, REACTIONS, _reset };
