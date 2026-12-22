@@ -177,9 +177,6 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
                 </div>
               ) : null;
             })()}
-            <Field label="購入品目">
-              <input type="text" value={e.items} disabled={locked} onChange={(ev) => set({ items: ev.target.value })} placeholder="例: お茶 2L×3" />
-            </Field>
             <div className="row">
               <Field label="分類">
                 <select value={e.category} disabled={locked} onChange={(ev) => set({ category: ev.target.value as ExpenseCategory })}>
@@ -194,6 +191,9 @@ export function ExpenseEdit(props: { id: string; dayId?: string; actId?: string 
                 <NumInput value={e.amount || undefined} onChange={(n) => !locked && set({ amount: n })} />
               </Field>
             </div>
+            <Field label="購入品目">
+              <input type="text" value={e.items} disabled={locked} onChange={(ev) => set({ items: ev.target.value })} placeholder="例: お茶 2L×3" />
+            </Field>
             {existing?.receiptGroup && (
               <div className="muted">
                 <span className="chip info">同じレシート</span> このレシートは {d.expenses.filter((x) => x.receiptGroup === existing.receiptGroup).length} 件に分けて登録されています（合計{' '}
