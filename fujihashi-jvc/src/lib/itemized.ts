@@ -60,6 +60,13 @@ export function itemRows(v: AppData): ItemRow[] {
       g.text = () => `${label}（${g.names.join('、')}）`;
       continue;
     }
+    // 合宿: 集金・支払い・返金は書かず、部費に残った【余剰金】だけを1行にする
+    if (t.category === 'camp' && t.related?.kind === 'camp') {
+      const k = `camp|${t.related.id}`;
+      const name = v.camps?.find((c) => c.id === t.related!.id)?.name || '合宿';
+      addGroup(k, t, () => (groups.get(k)!.amount > 0 ? `【余剰金】${name}` : `${name} 合宿費の不足（立て替え中）`));
+      continue;
+    }
     if (t.category === 'opening') {
       rows.push({ date: t.date, order: t.createdAt, no: '', col: 'in', amount: t.amount, signed: t.direction === 'in' ? t.amount : -t.amount, text: t.description || '繰越', opening: true });
       continue;

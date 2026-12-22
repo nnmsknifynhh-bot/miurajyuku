@@ -1282,3 +1282,22 @@ describe('当番準備金の修正', () => {
     expect(() => handPrep(d, day.id, act.id, du.id)).not.toThrow();
   });
 });
+
+import { itemRows } from '../src/lib/itemized';
+describe('項目別Excelの合宿は【余剰金】だけ', () => {
+  it('集金・支払いは書かず、残った分を1行にする', () => {
+    const d = sampleData();
+    const c = mkCamp('夏合宿', '2026-12-05');
+    c.feePlayer = 10000;
+    c.members = [{ id: 'm1', name: '森 花子', role: 'player' }, { id: 'm2', name: '青木 陽菜', role: 'player' }] as never;
+    d.camps = [...(d.camps ?? []), c];
+    collectCampFee(d, c, 'm1', '2026-12-01');
+    collectCampFee(d, c, 'm2', '2026-12-02');
+    payCampCost(d, c, { date: '2026-12-06', item: '宿泊費', payee: 'ホテル', amount: 19998 });
+    const rows = itemRows(d).filter((r) => r.text.includes('夏合宿'));
+    expect(rows.length).toBe(1);
+    expect(rows[0].text).toBe('【余剰金】夏合宿');
+    expect(rows[0].col).toBe('in');
+    expect(rows[0].amount).toBe(2);
+  });
+});
