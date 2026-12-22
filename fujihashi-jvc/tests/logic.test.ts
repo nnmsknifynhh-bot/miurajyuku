@@ -1325,3 +1325,12 @@ describe('項目別: 手で記帳した月謝はまとめない', () => {
     expect(rows.map((r) => r.text).sort()).toEqual(['12月分 女子月謝', '12月分 男子月謝']);
   });
 });
+
+describe('同期: 大きなデータでも暗号化できる', () => {
+  it('500KB のデータを暗号化して元に戻せる（iPhone の引数の上限を超えない）', async () => {
+    const c = newConfig('demo', 'AIzaTest');
+    const big = JSON.stringify({ s: 'あ'.repeat(170000) });
+    const enc = await encryptPayload(c, big);
+    expect(await decryptPayload(c, enc)).toBe(big);
+  });
+});

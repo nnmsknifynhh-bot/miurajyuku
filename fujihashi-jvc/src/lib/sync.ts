@@ -8,7 +8,12 @@ import { nowIso } from './util';
 
 export interface SyncConfig { projectId: string; apiKey: string; docId: string; key: string }
 
-const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// 大きなデータを一度に String.fromCharCode(...b) に渡すと、iPhone では「Maximum call stack size exceeded」になるため少しずつ変換する
+const b64u = (b: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x2000) s += String.fromCharCode(...b.subarray(i, i + 0x2000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
 const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 
 export function encodeCode(c: SyncConfig): string {
