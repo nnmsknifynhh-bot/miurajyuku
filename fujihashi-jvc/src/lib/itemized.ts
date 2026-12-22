@@ -14,7 +14,7 @@ export type ItemCol = 'in' | 'entry' | 'expedition' | 'social' | 'coachFood' | '
 export const ITEM_COLS: ItemCol[] = ['in', 'entry', 'expedition', 'social', 'coachFood', 'supplies', 'other'];
 export const ITEM_LABEL: Record<ItemCol, string> = { in: '収入', entry: '参加費', expedition: '遠征費', social: '交際費', coachFood: '指導者飲食代', supplies: '消耗品', other: 'その他' };
 
-const EXPENSE_COL: Record<ExpenseCategory, ItemCol> = { drink: 'coachFood', bento: 'coachFood', equipment: 'supplies', entry: 'entry', gift: 'social', sunshi: 'social', party: 'social', other: 'other' };
+const EXPENSE_COL: Record<ExpenseCategory, ItemCol> = { drink: 'coachFood', bento: 'coachFood', equipment: 'supplies', entry: 'entry', gift: 'social', sunshi: 'social', party: 'social', bankfee: 'other', other: 'other' };
 
 export interface ItemRow { date: string; order: string; no: string; col: ItemCol; amount: number; signed: number; text: string; opening?: boolean }
 
