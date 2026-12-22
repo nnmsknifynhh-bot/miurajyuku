@@ -47,6 +47,11 @@ export function itemRows(v: AppData): ItemRow[] {
     const ym = t.date.slice(0, 7);
     if (t.category === 'fee') {
       const bill = v.bills.find((b) => b.id === t.related?.id);
+      // 出納帳の「＋記帳」で入れた月謝（男子の分など）はまとめずに、その内容で1行ずつ出す
+      if (!bill && t.related?.kind !== 'fee' && !/^\d+月分 月謝（.*）$/.test(t.description)) {
+        push(t, 'other', t.description || `月謝（${t.counterparty}）`);
+        continue;
+      }
       const bm = bill ? Number(bill.month.slice(5)) : Number(t.description.match(/^(\d+)月分/)?.[1] ?? t.date.slice(5, 7));
       addGroup(`fee|${bm}|${ym}`, t, (n) => `${bm}月${sideName}部費（${n}家庭）`, t.related?.id);
       continue;

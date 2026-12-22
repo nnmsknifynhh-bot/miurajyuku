@@ -1315,3 +1315,13 @@ describe('項目別: 駐車場代・交通費は遠征費の列', () => {
     expect(rows.find((r) => r.amount === 300)?.col).toBe('other');
   });
 });
+
+describe('項目別: 手で記帳した月謝はまとめない', () => {
+  it('月謝袋に結び付かない月謝は1行ずつ', () => {
+    const d = sampleData();
+    addTx2(d, { date: '2026-12-02', counterparty: '男子会計', amount: 60000, direction: 'in', category: 'fee', description: '12月分 男子月謝' });
+    addTx2(d, { date: '2026-12-02', counterparty: '女子', amount: 108000, direction: 'in', category: 'fee', description: '12月分 女子月謝' });
+    const rows = itemRows(d).filter((r) => r.date === '2026-12-02' && r.text.includes('月謝'));
+    expect(rows.map((r) => r.text).sort()).toEqual(['12月分 女子月謝', '12月分 男子月謝']);
+  });
+});
