@@ -1,3 +1,4 @@
+import { useFileExport } from '../components/FileExport';
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Card, Field, NumInput, Seg, TopBar, go, useRecordDate } from '../components/ui';
@@ -11,7 +12,6 @@ import { CATEGORY } from '../lib/expense';
 import { nextReceiptNo } from '../lib/receipts';
 import { confirmNotDuplicate } from '../lib/dupExpense';
 import { campReportXlsx } from '../lib/campReportXlsx';
-import { download } from '../lib/csv';
 import type { ExpenseCategory } from '../lib/types';
 
 /** 合宿の一覧 */
@@ -89,6 +89,7 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
   const { data: d, update } = useStore();
   const date = props.date;
   const c = d.camps?.find((x) => x.id === props.id);
+  const fx = useFileExport();
   const [showRoster, setShowRoster] = useState(false);
   const [pick, setPick] = useState<Record<string, boolean>>({});
   const [nm, setNm] = useState({ name: '', role: 'player' as CampRole, household: '' });
@@ -487,7 +488,8 @@ export function CampSections(props: { id: string; date: string; embedded?: boole
         <Card title="📄 収支報告書">
           <div className="stack">
             <div className="muted" style={{ fontSize: 13 }}>【集金】と【部費】の表、返金の※文、参加した家庭の確認欄が入った会計報告を、A4・1枚の Excel で出します。参加者の名前や支払い先は出さず、人数と項目だけを出します。</div>
-            <button className="btn primary" onClick={async () => download(`会計報告_${c.name || '合宿'}_${c.startDate}.xlsx`, await campReportXlsx(d, c))}>📄 収支報告書を出す（Excel）</button>
+            <button className="btn primary" disabled={fx.busy} onClick={() => fx.exportFile(`会計報告_${c.name || '合宿'}_${c.startDate}.xlsx`, () => campReportXlsx(d, c))}>{fx.busy ? 'Excel を作っています…' : '📄 収支報告書を出す（Excel）'}</button>
+            {fx.modal}
           </div>
         </Card>
 

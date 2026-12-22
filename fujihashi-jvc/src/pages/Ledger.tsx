@@ -1,3 +1,4 @@
+import { useFileExport } from '../components/FileExport';
 import { useMemo, useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui';
@@ -16,6 +17,7 @@ type Range = 'month' | 'fy' | 'all';
 
 export function Ledger() {
   const { data: d, full } = useStore();
+  const fx = useFileExport();
   const [view, setView] = useState<'list' | 'sum' | 'check'>('list');
   const [range, setRange] = useState<Range>('month');
   const [month, setMonth] = useState(monthOf(today()));
@@ -126,13 +128,15 @@ export function Ledger() {
             </button>
           </div>
           <div className="row" style={{ marginTop: 6 }}>
-            <button className="btn small" onClick={async () => download(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.xlsx`, await itemizedXlsx(full, [d.side ?? 'boys'], from, to, cashCounts()))}>
+            <button className="btn small" disabled={fx.busy} onClick={() => fx.exportFile(`項目別_${SIDE_LABEL[d.side ?? 'boys']}_${label}.xlsx`, () => itemizedXlsx(full, [d.side ?? 'boys'], from, to, cashCounts()))}>
               ⬇ 項目別Excel（{SIDE_LABEL[d.side ?? 'boys']}）
             </button>
-            <button className="btn small" onClick={async () => download(`項目別_男女まとめ_${label}.xlsx`, await itemizedXlsx(full, ['girls', 'boys'], from, to, cashCounts()))}>
+            <button className="btn small" disabled={fx.busy} onClick={() => fx.exportFile(`項目別_男女まとめ_${label}.xlsx`, () => itemizedXlsx(full, ['girls', 'boys'], from, to, cashCounts()))}>
               ⬇ 項目別Excel（男女まとめ）
             </button>
           </div>
+          {fx.busy && <div className="muted" style={{ fontSize: 13 }}>Excel を作っています…</div>}
+          {fx.modal}
         </Card>
         <Seg value={view} onChange={setView} options={[['list', '明細'], ['sum', '内訳'], ['check', '現金チェック']]} />
         {view === 'check' ? (
