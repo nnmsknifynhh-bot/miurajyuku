@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useStore, errorText } from '../store';
 import { Card, Field, NumInput, Seg, TopBar } from '../components/ui';
 import { CurrentUrl } from '../components/UrlGuard';
+import { useFileExport } from '../components/FileExport';
 import { receiptStartKey } from '../lib/receipts';
 import { SyncCard } from '../components/SyncCard';
 import { migrate, startFresh } from '../lib/defaults';
@@ -25,16 +26,13 @@ export function SettingsPage() {
   const fiscal = currentFiscal(d);
   const [closeFy, setCloseFy] = useState(fiscal.fy - 1);
 
-  const exportBackup = async () => {
-    setBusy(true);
-    try {
+  // 作るのに時間がかかるので、iPhone では作り終えたら「保存・共有する」をもう一度押してもらう
+  const fx = useFileExport();
+  const exportBackup = () =>
+    fx.exportFile(`fujihashi-jvc-backup-${today()}.json`, async () => {
       const sealed = await seal(session, { data: full, images: await exportImages(session) }); // 男女すべて
-      download(`fujihashi-jvc-backup-${today()}.json`, JSON.stringify({ format: 'jvc-kaikei-backup', bv: 2, ...sealed }), 'application/json');
-      toast('暗号化バックアップ（レシート画像を含む）を保存しました');
-    } finally {
-      setBusy(false);
-    }
-  };
+      return new Blob([JSON.stringify({ format: 'jvc-kaikei-backup', bv: 2, ...sealed })], { type: 'application/json' });
+    });
   const importBackup = async (file: File) => {
     try {
       const sealed = JSON.parse(await file.text()) as Sealed & { format?: string; bv?: number };
@@ -253,9 +251,10 @@ export function SettingsPage() {
 
         <Card title="バックアップ・引き継ぎ">
           <div className="stack">
-            <button className="btn primary" disabled={busy} onClick={exportBackup}>
-              ⬇ 暗号化バックアップを保存
+            <button className="btn primary" disabled={busy || fx.busy} onClick={exportBackup}>
+              {fx.busy ? 'バックアップを作っています…' : '⬇ 暗号化バックアップを保存'}
             </button>
+            {fx.modal}
             <label className="btn">
               ⬆ バックアップから復元
               <input type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importBackup(e.target.files[0])} />
