@@ -7,6 +7,8 @@ import { receiptNosForTx } from '../lib/receipts';
 import { CATEGORY } from '../lib/expense';
 import { download, ledgerCsv, ledgerCsvCombined } from '../lib/csv';
 import { itemizedXlsx } from '../lib/itemizedXlsx';
+import { itemizedTable, type RowKind } from '../lib/itemized';
+import type { Side } from '../lib/types';
 import { loadHand, saveHand } from '../lib/hand';
 import { cashCheck, DENOMS, type Hint } from '../lib/cashCheck';
 import { SIDE_LABEL } from '../lib/types';
@@ -18,6 +20,7 @@ type Range = 'month' | 'fy' | 'all';
 export function Ledger() {
   const { data: d, full } = useStore();
   const fx = useFileExport();
+  const [preview, setPreview] = useState<Side[] | null>(null);
   const [view, setView] = useState<'list' | 'sum' | 'check'>('list');
   const [range, setRange] = useState<Range>('month');
   const [month, setMonth] = useState(monthOf(today()));
@@ -135,6 +138,11 @@ export function Ledger() {
               ⬇ 項目別Excel（男女まとめ）
             </button>
           </div>
+          <div className="row" style={{ marginTop: 6 }}>
+            <button className="btn small" onClick={() => setPreview([d.side ?? 'boys'])}>👀 項目別を画面で見る（{SIDE_LABEL[d.side ?? 'boys']}）</button>
+            <button className="btn small" onClick={() => setPreview(['girls', 'boys'])}>👀 画面で見る（男女まとめ）</button>
+          </div>
+          {preview && <ItemizedPreview sides={preview} from={from} to={to} onClose={() => setPreview(null)} />}
           {fx.busy && <div className="muted" style={{ fontSize: 13 }}>Excel を作っています…</div>}
           {fx.modal}
         </Card>
@@ -517,4 +525,46 @@ function cashCounts() {
     const h = loadHand(side);
     return h ? [{ side, ...h }] : [];
   });
+}
+
+/** 項目別の表を、保存せずに画面で見る（Excel と同じ中身） */
+function ItemizedPreview(props: { sides: Side[]; from: string; to: string; onClose: () => void }) {
+  const { full } = useStore();
+  const { rows, kinds, title } = itemizedTable(full, props.sides, props.from, props.to, cashCounts());
+  const fmt = (v: unknown, i: number) => (typeof v === 'number' && i >= 3 ? v.toLocaleString() : v === undefined || v === null ? '' : String(v));
+  const style = (k: RowKind): React.CSSProperties =>
+    k === 'head' ? { background: '#e3f0d9', color: '#1d2433', fontWeight: 700 } : k === 'open' ? { background: '#fff6c8', color: '#1d2433' } : k === 'section' ? { background: 'var(--card)', fontWeight: 700 } : k === 'total' || k === 'summary' || k === 'summary2' ? { fontWeight: 700, background: 'var(--card)' } : k === 'cashTitle' || k === 'cashHead' ? { fontWeight: 700 } : {};
+  return (
+    <Modal title="項目別（画面で見る）" onClose={props.onClose}>
+      <div style={{ fontWeight: 700 }}>{title}</div>
+      <div className="muted" style={{ fontSize: 12 }}>表は横にスクロールできます。保存や印刷は「項目別Excel」のボタンから出してください。</div>
+      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        <table className="itemized-preview">
+          <tbody>
+            {rows.map((r, n) => {
+              const k = kinds[n];
+              if (k === 'title' || k === 'head2') return null;
+              if (k === 'blank') return <tr key={n}><td colSpan={12} style={{ border: 0, height: 8 }} /></tr>;
+              if (k === 'section' || k === 'cashTitle') return <tr key={n} style={style(k)}><td colSpan={12}>{String(r[0] ?? '')}</td></tr>;
+              // スマホで見やすいように 備考 を 日 のすぐ右に置く（No. 月 日 備考 収入… 残高）
+              const order = k === 'cashHead' || k === 'cash' ? [3, 4, 5] : k === 'summary' || k === 'summary2' ? [0, 1, 2, 9, 3, 4, 5, 6, 7, 8, 10, 11] : [0, 1, 2, 11, 3, 4, 5, 6, 7, 8, 9, 10];
+              const head = k === 'head' ? ['No.', '月', '日', '備考'] : null;
+              return (
+                <tr key={n} style={style(k)}>
+                  {order.map((i, j) => {
+                    const v = head && j < 4 ? head[j] : r[i];
+                    return (
+                      <td key={i} className={i >= 3 && i <= 10 ? 'num' : i === 11 ? 'memo' : ''} style={k === 'data' && i === 3 && v !== '' ? { background: '#fffbe6', color: '#1d2433' } : undefined}>
+                        {fmt(v, i)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
+  );
 }
