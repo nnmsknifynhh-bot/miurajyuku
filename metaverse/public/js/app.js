@@ -2522,12 +2522,26 @@
 
   // 👑 VIP席：机に金色の名前プレート。本人がすわると、金色の光がパッと広がり、すわっているあいだは光と星がきらきらまわる
   const vipSitAt = new Map(); // seat -> すわった時刻（光が広がる演出用）
+  // VIP席の椅子は金色（地図の椅子の上にかさねてぬる。形は地図の椅子と同じ）
+  function drawGoldChair(sx, sy) {
+    const px = sx * T, py = sy * T, up = SM.seatFacing(sx, sy) === 'up';
+    const gr = ctx.createLinearGradient(px + 6, py + 6, px + T - 6, py + T - 6);
+    gr.addColorStop(0, '#f7d36a'); gr.addColorStop(0.5, '#fff1b8'); gr.addColorStop(1, '#d4a017');
+    ctx.save();
+    ctx.fillStyle = gr; ctx.strokeStyle = '#a07a10'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.roundRect(px + 7, py + 7, T - 14, T - 12, 5); ctx.fill(); ctx.stroke(); // 座面
+    ctx.fillStyle = '#c9971a';
+    ctx.beginPath(); ctx.roundRect(px + 6, up ? py + T - 10 : py + 2, T - 12, 7, 3); ctx.fill(); ctx.stroke(); // 背もたれ
+    ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(px + 10, py + 10, 5, 2); // つやの光
+    ctx.restore();
+  }
   function drawMySeatPlates(time) {
     for (const s of state.mySeats || []) {
       const [sx, sy] = s.seat.split(',').map(Number);
       const deskY = SM.seatFacing(sx, sy) === 'up' ? sy - 1 : sy + 1;
       const owner = s.id === state.me.id ? state.me : state.others.get(s.id);
       const cx = (sx + 0.5) * T, cy = (sy + 0.5) * T;
+      drawGoldChair(sx, sy);
       if (owner && owner.seat === s.seat) {
         if (!vipSitAt.has(s.seat)) { vipSitAt.set(s.seat, time); if (owner === state.me) toast('👑 VIP席にすわったよ！', 2500); }
         const since = time - vipSitAt.get(s.seat);
