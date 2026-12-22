@@ -1301,3 +1301,17 @@ describe('項目別Excelの合宿は【余剰金】だけ', () => {
     expect(rows[0].amount).toBe(2);
   });
 });
+
+import { addTx as addTx2 } from '../src/lib/ledger';
+describe('項目別: 駐車場代・交通費は遠征費の列', () => {
+  it('分類「駐車場代」「交通費」と、内容に駐車場・交通費とある「その他」', () => {
+    const d = sampleData();
+    addTx2(d, { date: '2026-12-10', counterparty: '森母', amount: 600, direction: 'out', category: 'other', item: 'parking', description: '' });
+    addTx2(d, { date: '2026-12-10', counterparty: '会計', amount: 2200, direction: 'out', category: 'other', description: '11/28 練習試合 交通費' });
+    addTx2(d, { date: '2026-12-10', counterparty: '会計', amount: 300, direction: 'out', category: 'other', description: '文房具' });
+    const rows = itemRows(d).filter((r) => r.date === '2026-12-10');
+    expect(rows.find((r) => r.amount === 600)?.col).toBe('expedition');
+    expect(rows.find((r) => r.amount === 2200)?.col).toBe('expedition');
+    expect(rows.find((r) => r.amount === 300)?.col).toBe('other');
+  });
+});

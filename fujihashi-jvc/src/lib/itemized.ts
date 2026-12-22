@@ -14,7 +14,11 @@ export type ItemCol = 'in' | 'entry' | 'expedition' | 'social' | 'coachFood' | '
 export const ITEM_COLS: ItemCol[] = ['in', 'entry', 'expedition', 'social', 'coachFood', 'supplies', 'other'];
 export const ITEM_LABEL: Record<ItemCol, string> = { in: '収入', entry: '参加費', expedition: '遠征費', social: '交際費', coachFood: '指導者飲食代', supplies: '消耗品', other: 'その他' };
 
-const EXPENSE_COL: Record<ExpenseCategory, ItemCol> = { drink: 'coachFood', meal: 'coachFood', bento: 'coachFood', equipment: 'supplies', entry: 'entry', gift: 'social', sunshi: 'social', party: 'social', bankfee: 'other', other: 'other' };
+const EXPENSE_COL: Record<ExpenseCategory, ItemCol> = { drink: 'coachFood', meal: 'coachFood', bento: 'coachFood', equipment: 'supplies', entry: 'entry', transport: 'expedition', parking: 'expedition', gift: 'social', sunshi: 'social', party: 'social', bankfee: 'other', other: 'other' };
+
+/** 分類が「その他」でも、品目・内容が駐車場代・交通費なら遠征費の列にする（前に入れた分も） */
+const TRAVEL = /駐車|パーキング|[PＰ]代|交通費|高速|ガソリン|タクシー|電車/;
+const colFor = (cat: ExpenseCategory, text: string): ItemCol => (cat === 'other' && TRAVEL.test(text) ? 'expedition' : EXPENSE_COL[cat]);
 
 export interface ItemRow { date: string; order: string; no: string; col: ItemCol; amount: number; signed: number; text: string; opening?: boolean }
 
@@ -94,10 +98,15 @@ export function itemRows(v: AppData): ItemRow[] {
     }
     if (t.category === 'expense') {
       const e = v.expenses.find((x) => x.id === t.related?.id);
-      push(t, e ? EXPENSE_COL[e.category] : 'other', e ? `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}${e.purchaser ? `（${e.purchaser}）` : ''}` : t.description);
+      push(t, e ? colFor(e.category, e.items) : TRAVEL.test(t.description) ? 'expedition' : 'other', e ? `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}${e.purchaser ? `（${e.purchaser}）` : ''}` : t.description);
       continue;
     }
-    push(t, t.item ? EXPENSE_COL[t.item] : 'other', t.item && !t.description ? CATEGORY[t.item] : t.description);
+    // 活動に結び付いていない交通費・運転手への支払い（P代など）も遠征費
+    if (!t.item && (t.category === 'transport' || t.category === 'driver')) {
+      push(t, 'expedition');
+      continue;
+    }
+    push(t, colFor(t.item ?? 'other', `${t.description} ${t.counterparty}`), t.item && !t.description ? CATEGORY[t.item] : t.description);
   }
   for (const g of groups.values()) {
     if (!g.amount) continue;
@@ -106,7 +115,7 @@ export function itemRows(v: AppData): ItemRow[] {
   // 精算済みの準備金で買ったもの（レシートの金額）
   for (const e of v.expenses) {
     if (e.funding !== 'advance' || !e.dayId || !settled.has(key(e.dayId, e.purchaser))) continue;
-    rows.push({ date: e.date, order: e.createdAt, no: e.receiptNo ? `No.${e.receiptNo}` : '', col: EXPENSE_COL[e.category], amount: e.amount, signed: -e.amount, text: `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}（${e.purchaser}）` });
+    rows.push({ date: e.date, order: e.createdAt, no: e.receiptNo ? `No.${e.receiptNo}` : '', col: colFor(e.category, e.items), amount: e.amount, signed: -e.amount, text: `${CATEGORY[e.category]}${e.items ? ` ${e.items}` : ''}（${e.purchaser}）` });
   }
   // 遠征ごとの交通費（差額だけを1行）
   for (const [actId, f] of fare) {
