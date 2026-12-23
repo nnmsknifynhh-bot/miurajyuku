@@ -1,5 +1,6 @@
 import { useFileExport } from '../components/FileExport';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Celebrate, CELEBRATE_WORDS } from '../components/Celebrate';
 import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Seg, TopBar } from '../components/ui';
 import { addTx, balance, CATEGORY_LABEL, currentFiscal, editTx, summarizeByCategory, summarizeByMonth, voidTx } from '../lib/ledger';
@@ -390,11 +391,17 @@ function CashCheckView() {
   const [actual, setActualRaw] = useState<number | undefined>(saved && !saved.counts ? saved.amount : undefined);
   const [counting, setCounting] = useState(!!saved?.counts);
   const [cnt, setCntRaw] = useState<Record<number, number>>(saved?.counts ?? {});
+  // 入力してぴったり合ったときだけ花吹雪（開いただけ・最初から一致では出さない）
+  const touched = useRef(false);
+  const [party, setParty] = useState<string | null>(null);
+  const lastParty = useRef<number | null>(null);
   const setActual = (n: number | undefined) => {
+    touched.current = true;
     setActualRaw(n);
     saveHand(side, n === undefined ? null : { amount: n, at: new Date().toISOString() });
   };
   const setCnt = (c: Record<number, number>) => {
+    touched.current = true;
     setCntRaw(c);
     saveHand(side, { amount: DENOMS.reduce((a, k) => a + k * (c[k] ?? 0), 0), counts: c, at: new Date().toISOString() });
   };
@@ -405,8 +412,19 @@ function CashCheckView() {
   // 原因が分かっている分を差し引いて、残りの差額で原因をさがす
   const k = raw && known && known > 0 && known <= Math.abs(raw.diff) ? known : 0;
   const r = raw && k ? cashCheck(d, value! - Math.sign(raw.diff) * k) : raw;
+  const exact = !!raw && raw.diff === 0 && (value ?? 0) > 0;
+  useEffect(() => {
+    if (!exact) {
+      lastParty.current = null;
+      return;
+    }
+    if (!touched.current || lastParty.current === value) return;
+    lastParty.current = value ?? null;
+    setParty(CELEBRATE_WORDS[Math.floor(Math.random() * CELEBRATE_WORDS.length)]);
+  }, [exact, value]);
   return (
     <>
+      {party && <Celebrate side={side} text={party} onDone={() => setParty(null)} />}
       <Card title="手元の現金を入れる">
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <Field label="手元の現金（円）">
