@@ -247,7 +247,9 @@
         if (v === 'closed') {
           if (day.status === 'closed') return dlg.close();
           if (!confirm(`${md(day.day)}を休校日にしますか？（この日は、どの先生も勤務になりません）`)) return;
-          dlg.close(); return call('PUT', '/api/admin/work/closed', { day: day.day, on: true }, '休校日にしました');
+          dlg.close();
+          if (day.status === 'extra' || day.status === 'sub') { try { await api('PUT', '/api/admin/work/day', { userId: t.id, day: day.day, status: 'normal' }); } catch (e) { return toast(e.message); } }
+          return call('PUT', '/api/admin/work/closed', { day: day.day, on: true }, '休校日にしました');
         }
         if (day.status === 'closed') { try { await api('PUT', '/api/admin/work/closed', { day: day.day, on: false }); } catch (e) { return toast(e.message); } }
         let body = { userId: t.id, day: day.day, status: v };
