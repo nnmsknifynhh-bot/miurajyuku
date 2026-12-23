@@ -20,7 +20,6 @@ const SAVE_INTERVAL_MS = Number(process.env.SNAPSHOT_INTERVAL_MS || 3000);
 // 通信量をへらす：丸ごと保存は5分に1回まで（止まるときは必ず保存）。曜日ごとのバックアップは6時間に1回
 const MIN_GAP_MS = Number(process.env.SNAPSHOT_MIN_GAP_MS || 5 * 60_000);
 const BACKUP_GAP_MS = Number(process.env.SNAPSHOT_BACKUP_GAP_MS || 6 * 3600_000);
-let lastSaveAt = 0, lastBackupAt = 0, lastBackupId = null;
 
 let PoolImpl = null;
 let pool = null;
@@ -44,18 +43,29 @@ async function ensureTable() {
   tableReady = true;
 }
 
+// 保存の番号：三浦塾＝1（曜日ごとのバックアップ 100〜106）。
+// ほかの塾（全国の塾）＝ 運営の一覧＝2（バックアップ 200〜206）、塾 n ＝ 100000+n（バックアップ 1000000+n*10+曜日）
+const keyOf = (name) => {
+  if (!name || name === 'main') return { id: 1, backup: (d) => 100 + d };
+  if (name === 'platform') return { id: 2, backup: (d) => 200 + d };
+  const n = Number(String(name).replace(/^t/, ''));
+  return { id: 100000 + n, backup: (d) => 1000000 + n * 10 + d };
+};
+
 /**
  * 起動前に呼ぶ：保存されているデータを dbPath に書き出す。
  * 通信の失敗で読めなかったときは例外を投げる（空のデータで起動して、保存済みのデータを上書きしないため）。
+ * @param name 'main'（三浦塾・省略時）／'platform'（塾の一覧）／'t<番号>'（ほかの塾）
  * @returns {Promise<'restored'|'empty'|'disabled'>}
  */
-async function restore(dbPath) {
+async function restore(dbPath, name = 'main') {
   if (!enabled) return 'disabled';
+  const { id } = keyOf(name);
   let lastErr;
   for (let i = 0; i < 5; i++) {
     try {
       await ensureTable();
-      const r = await getPool().query('SELECT data FROM app_snapshot WHERE id = 1');
+      const r = await getPool().query('SELECT data FROM app_snapshot WHERE id = $1', [id]);
       if (!r.rows.length) return 'empty';
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
       for (const f of [dbPath, dbPath + '-wal', dbPath + '-shm']) fs.rmSync(f, { force: true });
@@ -70,22 +80,27 @@ async function restore(dbPath) {
   throw new Error('データベース（DATABASE_URL）からデータを読み込めませんでした: ' + (lastErr && lastErr.message));
 }
 
-let saving = null;
-let lastChanges = -1;
-let db = null;
+// 保存するデータベースの一覧（三浦塾・塾の一覧・ほかの塾）
+const entries = new Map(); // name -> { name, db, lastChanges, lastSaveAt, lastBackupAt, lastBackupId, saving }
+function entryOf(name, sqliteDb) {
+  if (!entries.has(name)) entries.set(name, { name, db: sqliteDb, lastChanges: -1, lastSaveAt: 0, lastBackupAt: 0, lastBackupId: null, saving: null });
+  const e = entries.get(name); e.db = sqliteDb; return e;
+}
 
 // いまの SQLite の中身を PostgreSQL に保存する
-async function save() {
-  if (!enabled || !db) return false;
-  if (saving) return saving;
-  saving = (async () => {
-    const tmp = path.join(os.tmpdir(), `juku-snapshot-${process.pid}-${Date.now()}.db`);
+async function save(e = entries.get('main')) {
+  if (!enabled || !e || !e.db) return false;
+  if (e.saving) return e.saving;
+  e.saving = (async () => {
+    const tmp = path.join(os.tmpdir(), `juku-snapshot-${process.pid}-${e.name}-${Date.now()}.db`);
     try {
-      db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+      await ensureTable();
+      e.db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
       const data = 'gz:' + zlib.gzipSync(fs.readFileSync(tmp), { level: 9 }).toString('base64'); // 圧縮して送る
-      const backupId = 100 + new Date().getDay(); // 曜日ごとのバックアップ（100〜106）
-      const ids = [1];
-      if (backupId !== lastBackupId || Date.now() - lastBackupAt >= BACKUP_GAP_MS) ids.push(backupId);
+      const k = keyOf(e.name), day = new Date().getDay();
+      const backupId = k.backup(day); // 曜日ごとのバックアップ
+      const ids = [k.id];
+      if (backupId !== e.lastBackupId || Date.now() - e.lastBackupAt >= BACKUP_GAP_MS) ids.push(backupId);
       for (const id of ids) {
         await getPool().query(
           `INSERT INTO app_snapshot (id, data, size, updated_at) VALUES ($1, $2, $3, now())
@@ -93,30 +108,48 @@ async function save() {
           [id, data, data.length],
         );
       }
-      lastSaveAt = Date.now();
-      if (ids.includes(backupId)) { lastBackupAt = lastSaveAt; lastBackupId = backupId; }
+      e.lastSaveAt = Date.now();
+      if (ids.includes(backupId)) { e.lastBackupAt = e.lastSaveAt; e.lastBackupId = backupId; }
       return true;
     } finally {
       fs.rmSync(tmp, { force: true });
-      saving = null;
+      e.saving = null;
     }
   })();
-  return saving;
+  return e.saving;
 }
 
-function changesNow() { return db.prepare('SELECT total_changes() AS n').get().n; }
+const changesOf = (e) => e.db.prepare('SELECT total_changes() AS n').get().n;
+let started = false;
+
+/** 塾のデータベースを保存の対象に加える（起動後に作られた塾も） */
+function register(name, sqliteDb) {
+  if (!enabled) return;
+  entryOf(name, sqliteDb);
+}
+
+/** すぐ保存する（新しい塾を作ったときなど。再起動で消えないように） */
+async function saveNow(name) {
+  const e = entries.get(name);
+  if (!enabled || !e) return false;
+  const n = changesOf(e); await save(e); e.lastChanges = n; return true;
+}
 
 /** 起動後に呼ぶ：変更があれば数秒ごとに保存し、停止時にも保存する */
 function startAutoSave(sqliteDb) {
   if (!enabled) return;
-  db = sqliteDb;
-  lastChanges = -1; // 起動直後に1回保存（初期データの作成を含む）
+  const m = entryOf('main', sqliteDb);
+  m.lastChanges = -1; // 起動直後に1回保存（初期データの作成を含む）
+  if (started) return;
+  started = true;
   const tick = async () => {
-    try {
-      const n = changesNow();
-      if (n !== lastChanges && Date.now() - lastSaveAt >= MIN_GAP_MS) { await save(); lastChanges = n; }
-    } catch (e) {
-      console.error('データの自動保存に失敗しました（次の機会に再試行します）:', e.message);
+    for (const e of entries.values()) {
+      try {
+        const n = changesOf(e);
+        if (n !== e.lastChanges && Date.now() - e.lastSaveAt >= MIN_GAP_MS) { await save(e); e.lastChanges = n; }
+      } catch (err) {
+        console.error(`データの自動保存に失敗しました（${e.name}・次の機会に再試行します）:`, err.message);
+      }
     }
   };
   const timer = setInterval(tick, SAVE_INTERVAL_MS);
@@ -124,7 +157,9 @@ function startAutoSave(sqliteDb) {
   tick();
   const shutdown = async (sig) => {
     clearInterval(timer);
-    try { if (changesNow() !== lastChanges) await save(); } catch (e) { console.error('停止前の保存に失敗:', e.message); }
+    for (const e of entries.values()) {
+      try { if (changesOf(e) !== e.lastChanges) await save(e); } catch (err) { console.error(`停止前の保存に失敗（${e.name}）:`, err.message); }
+    }
     process.exit(sig === 'SIGTERM' ? 0 : 1);
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
@@ -132,7 +167,7 @@ function startAutoSave(sqliteDb) {
 }
 
 module.exports = {
-  enabled, restore, save, startAutoSave, getPool,
+  enabled, restore, save, saveNow, startAutoSave, register, getPool,
   _setPool: (P) => { PoolImpl = P; pool = null; tableReady = false; },
-  _flushForTest: async () => { const n = changesNow(); await save(); lastChanges = n; },
+  _flushForTest: async () => { for (const e of entries.values()) { const n = changesOf(e); await save(e); e.lastChanges = n; } },
 };

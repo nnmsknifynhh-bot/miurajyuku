@@ -23,8 +23,12 @@ CREATE TABLE IF NOT EXISTS notify_prefs (
 );
 `);
 
+// 通知のかぎはアプリ全体で1組（同じアドレスなので）。いつも三浦塾のデータベースに保存したものを使う
 function keys() {
   if (vapid) return vapid;
+  return require('./tenancy').run(require('./tenancy').MAIN, keysMain);
+}
+function keysMain() {
   let pub = getSetting('vapid_public'), priv = getSetting('vapid_private');
   if (!pub || !priv) {
     const k = webpush.generateVAPIDKeys();

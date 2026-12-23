@@ -1,6 +1,7 @@
 // 認証：パスワードのハッシュ化、セッション管理、ログイン試行の制限
 const crypto = require('crypto');
 const { db, now } = require('./db');
+const tenancy = require('./tenancy');
 const { rowToPermissions } = require('./permissions');
 
 const SESSION_DAYS = Number(process.env.SESSION_DAYS || 7);
@@ -34,7 +35,7 @@ function createSession(userId, req, untilMs) {
   return { token, expires };
 }
 function setSessionCookie(res, token, expires) {
-  res.cookie(COOKIE_NAME, token, {
+  res.cookie(COOKIE_NAME, tenancy.tag(token), { // ほかの塾は「t<番号>~」つき（三浦塾は今までのまま）
     httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE, path: '/', expires: new Date(expires),
   });
 }
@@ -67,9 +68,31 @@ function loadUser(id) {
   return { ...u };
 }
 
+/** Cookie の塾（印から決める。知らない塾の印なら null）。ログインしていなくても三浦塾 */
+function tenantFromRequest(req) {
+  const raw = readCookie(req, COOKIE_NAME);
+  if (!raw) return tenancy.MAIN;
+  const t = tenancy.untag(raw);
+  return t ? t.store : null;
+}
+// セッションは、Cookie の印の塾のデータベースだけでさがす（ほかの塾のセッションは見ない）
 function userFromRequest(req) {
-  const token = readCookie(req, COOKIE_NAME);
-  if (!token) return null;
+  if (req.__authUser !== undefined && req.__authAt === req.headers.cookie) return req.__authUser; // 同じリクエストの中では1回だけ調べる
+  const u = findUser(req);
+  req.__authUser = u; req.__authAt = req.headers.cookie;
+  return u;
+}
+function findUser(req) {
+  const raw = readCookie(req, COOKIE_NAME);
+  if (!raw) return null;
+  const t = tenancy.untag(raw);
+  if (!t || !t.value) return null;
+  if (t.store.status === 'paused' || t.store.status === 'ended') return null; // 止めている塾には入れない
+  const u = tenancy.run(t.store, () => userInStore(t.value));
+  if (u) Object.defineProperty(u, 'tenant', { value: t.store, enumerable: false });
+  return u;
+}
+function userInStore(token) {
   const s = db.prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?').get(sha256(token));
   if (!s) return null;
   if (s.expires_at < now()) { db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token)); return null; }
@@ -93,30 +116,36 @@ const requireRole = (...roles) => (req, res, next) =>
 // ── ログイン試行の制限（総当たり対策） ──
 const attempts = new Map(); // key -> { count, until }
 const LOCK_MINUTES = 15;
+// ID ごとのロックは塾ごと（ほかの塾の同じIDとはまざらない）。端末（IP）ごとのロックはアプリ全体
+const k_ = (key) => (String(key).startsWith('id:') ? `${tenancy.current().id}|${key}` : key);
 function isLocked(key) {
-  const a = attempts.get(key);
+  const a = attempts.get(k_(key));
   return a && a.until && a.until > Date.now();
 }
 function recordFailure(key, max) {
+  key = k_(key);
   const a = attempts.get(key) || { count: 0, until: 0 };
   a.count++;
   if (a.count >= max) { a.until = Date.now() + LOCK_MINUTES * 60e3; a.count = 0; }
   attempts.set(key, a);
 }
-function clearFailures(key) { attempts.delete(key); }
+function clearFailures(key) { attempts.delete(k_(key)); }
 // ロックを外す（オーナーが管理画面から）。loginId を渡すとその人、渡さないと全部（端末ごとのロックもふくむ）
 function unlock(loginId) {
-  if (loginId == null) { const n = [...attempts.values()].filter(a => a.until > Date.now()).length; attempts.clear(); return n; }
+  if (loginId == null) { // 全部：この塾のIDのロック（三浦塾は端末ごとのロックも）
+    const mine = `${tenancy.current().id}|`, keys = [...attempts.keys()].filter(k => k.startsWith(mine) || (tenancy.isMain() && !k.includes('|')));
+    const n = keys.filter(k => attempts.get(k).until > Date.now()).length; for (const k of keys) attempts.delete(k); return n;
+  }
   const had = isLocked('id:' + loginId);
-  attempts.delete('id:' + loginId);
+  attempts.delete(k_('id:' + loginId));
   return had ? 1 : 0;
 }
 // あと何回まちがえるとロックされるか（ID ごと）
-function failuresLeft(key, max) { const a = attempts.get(key); return a && !(a.until > Date.now()) ? max - a.count : max; }
+function failuresLeft(key, max) { const a = attempts.get(k_(key)); return a && !(a.until > Date.now()) ? max - a.count : max; }
 setInterval(() => { const t = Date.now(); for (const [k, a] of attempts) if (!a.until || a.until < t) if (!a.count) attempts.delete(k); }, 10 * 60e3).unref();
-setInterval(() => db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now()), 60 * 60e3).unref();
+setInterval(() => tenancy.eachTenant(() => db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now()), '古いセッションの整理'), 60 * 60e3).unref();
 
 module.exports = {
   hashPassword, verifyPassword, DUMMY_HASH, createSession, setSessionCookie, clearSessionCookie, revokeUserSessions,
-  loadUser, userFromRequest, requireAuth, requireRole, isLocked, recordFailure, clearFailures, unlock, failuresLeft, LOCK_MINUTES,
+  loadUser, userFromRequest, tenantFromRequest, readCookie, COOKIE_NAME, requireAuth, requireRole, isLocked, recordFailure, clearFailures, unlock, failuresLeft, LOCK_MINUTES,
 };

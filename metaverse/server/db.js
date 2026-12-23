@@ -8,7 +8,14 @@ const SchoolMap = require('../public/shared/map.js');
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'app.db');
 if (DB_PATH !== ':memory:') fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
-const db = new DatabaseSync(DB_PATH);
+const tenancy = require('./tenancy');
+// 三浦塾のデータベース（今までのもの）。ほかの塾のデータベースは platform.js が開く
+const mainDb = new DatabaseSync(DB_PATH);
+tenancy.MAIN.db = mainDb;
+// db は「いま処理している塾」のデータベースに自動で切りかわる（tenancy.js）
+const db = new Proxy({}, {
+  get(_, k) { const d = tenancy.current().db; const v = d[k]; return typeof v === 'function' ? v.bind(d) : v; },
+});
 db.exec(`
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -143,7 +150,7 @@ function pruneAuditLogs() {
   return db.prepare('DELETE FROM audit_logs WHERE at < ?').run(cutoff).changes;
 }
 pruneAuditLogs();
-setInterval(pruneAuditLogs, 24 * 3600e3).unref();
+setInterval(() => tenancy.eachTenant(pruneAuditLogs, '操作ログの整理'), 24 * 3600e3).unref();
 
 // 体験アカウント（友だち紹介）：体験の終わりの時刻（ミリ秒）。入塾したら NULL
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'trial_until')) db.exec('ALTER TABLE users ADD COLUMN trial_until INTEGER');
@@ -162,4 +169,4 @@ function setSetting(key, value) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
 }
 
-module.exports = { db, now, transaction, audit, pruneAuditLogs, getSetting, setSetting, DB_PATH, AUDIT_RETENTION_DAYS };
+module.exports = { db, mainDb, now, transaction, audit, pruneAuditLogs, getSetting, setSetting, DB_PATH, AUDIT_RETENTION_DAYS };

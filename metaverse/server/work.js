@@ -110,7 +110,7 @@ function reportPhoto(user, id) {
 function cleanupPhotos() {
   db.prepare('DELETE FROM work_report_photos WHERE created_at < ?').run(new Date(Date.now() - PHOTO_DAYS * 86400e3).toISOString());
 }
-cleanupPhotos(); setInterval(cleanupPhotos, 6 * 3600e3).unref();
+cleanupPhotos(); setInterval(() => require('./tenancy').eachTenant(cleanupPhotos, '板書の写真の整理'), 6 * 3600e3).unref();
 const reportView = (r) => ({ photo: hasPhoto(r.id), id: r.id, day: r.day, weekday: WD[weekdayOf(r.day)], start: r.start, end: r.end, minutes: span(r.start, r.end), grade: r.grade || '', subject: r.subject || '', status: r.status, hourly: r.hourly, createdAt: r.created_at });
 /** 先生が講師室で授業の報告を入れる（日時・学年・科目） */
 function addReport(user, b) {

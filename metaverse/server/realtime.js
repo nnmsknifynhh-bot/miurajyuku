@@ -8,6 +8,7 @@ const { Server } = require('socket.io');
 const SM = require('../public/shared/map.js');
 const auth = require('./auth');
 const { db, now, audit, getSetting } = require('./db');
+const tenancy = require('./tenancy');
 const livekit = require('./livekit');
 const notify = require('./notify');
 const ganbari = require('./ganbari');
@@ -25,19 +26,41 @@ const REACTIONS = ['👍', '👏', '😊', '❓', '💡', '🙏'];
 const PARENT_REACTIONS = ['👋', '🙇', '😊', '👍', '🌸']; // 保護者どうしのあいさつ
 const ROOM_TYPES = new Set(['classroom', 'study']);
 
-let io = null;
-const online = new Map();  // userId -> presence
+let io = null; // 塾ごとの送り先（makeIo）。本物の Socket.IO サーバーは ioSrv
+let ioSrv = null;
+// 塾ごとに1つずつ持つ、小さな状態（タイマー・前回の掲示板など）
+const TS = tenancy.local('rtScalars', () => ({ roomsTimer: null, lastMorningKey: null, lastGiftDay: null, patrolRoute: null, meetingWasOn: false, patrolShown: false, patrolLast: '' }));
+// 送り先は、いまの塾の人だけ。部屋（Socket.IO の room）の名前にも塾の印をつける
+const tRoom = () => 'tenant:' + tenancy.current().id;
+const rRoom = (r) => tenancy.current().id + ':' + r;
+function makeIo(srv) {
+  return {
+    emit: (...a) => srv.to(tRoom()).emit(...a),
+    to: (r) => srv.to(rRoom(r)),
+    get volatile() { return srv.to(tRoom()).volatile; },
+  };
+}
+// 1つの接続：その人の塾の中だけで動かす（イベントを受けるたびに塾に入りなおす）
+function tenantSocket(socket, store) {
+  const on = socket.on.bind(socket), join = socket.join.bind(socket), to = socket.to.bind(socket);
+  socket.on = (ev, fn) => on(ev, (...a) => tenancy.run(store, () => fn(...a)));
+  socket.join = (r) => join(store.id + ':' + r);
+  socket.to = (r) => to(store.id + ':' + r);
+  Object.defineProperty(socket, 'broadcast', { get: () => to('tenant:' + store.id) });
+  join('tenant:' + store.id);
+}
+const online = tenancy.local('online', () => new Map());  // userId -> presence
 // 🪑 小学生：席を変えられるのは10分に1回（椅子取りゲームにならないように）。userId -> { seat, at }。つなぎ直しても消えない
 const KID_SEAT_GAP_MS = Number(process.env.KID_SEAT_GAP_MS || 10 * 60e3);
-const kidLastSeat = new Map();
+const kidLastSeat = tenancy.local('kidLastSeat', () => new Map());
 const isKid = (p) => p.user.role === 'student' && /^小[1-6]$/.test(p.user.grade || '');
 // 🌱 小学生：すわり続けると席に花が育つ（15分🌱・30分🌷・45分🌻）。立つと最初から
 const SPROUT_MIN = Number(process.env.SPROUT_STEP_MS || 15 * 60e3);
 const sproutOf = (p) => { if (!isKid(p) || !p.seat || p.seat !== p.sitSeat || !p.sitSince) return 0; return Math.min(3, Math.floor((Date.now() - p.sitSince) / SPROUT_MIN)); };
-const lastPos = new Map(); // userId -> { x, y }（再接続時に元の場所へ）
-const lastOffline = new Map(); // userId -> 切断した時刻（すぐ入り直したときは入室の通知をしない）
+const lastPos = tenancy.local('lastPos', () => new Map()); // userId -> { x, y }（再接続時に元の場所へ）
+const lastOffline = tenancy.local('lastOffline', () => new Map()); // userId -> 切断した時刻（すぐ入り直したときは入室の通知をしない）
 // 自習中に通信が切れた生徒：{ at, seat }。STUDY_GAP_MS 以内につながり直したら、元の席にもどし、切れていた間も自習時間に数える
-const studyGaps = new Map();
+const studyGaps = tenancy.local('studyGaps', () => new Map());
 const STUDY_GAP_MS = Number(process.env.STUDY_GAP_MS || 5 * 60_000);
 const REJOIN_QUIET_MS = Number(process.env.REJOIN_QUIET_MS || 10 * 60_000);
 
@@ -90,7 +113,7 @@ function pubFor(p, viewer) {
 
 // ═════════ 自習室の見守り写真 ═════════
 // 写真は最新の1枚だけをメモリに置く（データベースには保存しない）。自習室を出る・切断すると消える。
-const studyPhotos = new Map(); // userId -> { buf, at, hash, fp, dark, still, reason }
+const studyPhotos = tenancy.local('studyPhotos', () => new Map()); // userId -> { buf, at, hash, fp, dark, still, reason }
 const PHOTO_MIN_INTERVAL_MS = Number(process.env.STUDY_PHOTO_MIN_INTERVAL_MS || 60_000);
 const studyPhotosEnabled = () => getSetting('study_photos', '0') === '1';
 const canViewStudyPhotos = (u) => !!u && u.is_active && (u.role === 'owner' || (u.role === 'teacher' && can(u, 'handle_students')));
@@ -99,7 +122,7 @@ function notifyStudyViewers(payload) {
 }
 // 見守り写真の、さいきんの3枚（新しい順）。自習室を出る・切断すると消える（データベースには保存しない）
 const PHOTO_KEEP = 3;
-const studyPhotoHistory = new Map(); // userId -> [{ buf, at, reason, dark }]
+const studyPhotoHistory = tenancy.local('studyPhotoHistory', () => new Map()); // userId -> [{ buf, at, reason, dark }]
 function clearStudyPhoto(p) {
   studyPhotoHistory.delete(p.id);
   const had = studyPhotos.delete(p.id);
@@ -108,7 +131,7 @@ function clearStudyPhoto(p) {
 }
 
 // ═════════ 第4段階：個別通話 ═════════
-const calls = new Map(); // callId -> { id, teacherId, studentId, teacherName, studentName, status, createdAt, acceptedAt, lkRoom, ringTimer }
+const calls = tenancy.local('calls', () => new Map()); // callId -> { id, teacherId, studentId, teacherName, studentName, status, createdAt, acceptedAt, lkRoom, ringTimer }
 const RING_MS = Number(process.env.PRIVATE_RING_MS || 30_000);
 const callOf = (p) => (p && p.callId ? calls.get(p.callId) || null : null);
 function inActiveCall(p) { const c = callOf(p); return !!(c && c.status === 'active'); }
@@ -116,7 +139,7 @@ function inActiveCall(p) { const c = callOf(p); return !!(c && c.status === 'act
 // 部屋ごとの人数（定員の対象は生徒のみ。先生・オーナーは数えない）
 // 自習室から帰った生徒は、ほかの生徒・保護者の画面に10分のこす（「自分も帰ろう」とならないように）。先生・オーナーには本当の状態
 const GHOST_MS = Number(process.env.GHOST_MS || 10 * 60_000);
-const ghosts = new Map(); // userId -> { p, timer }
+const ghosts = tenancy.local('ghosts', () => new Map()); // userId -> { p, timer }
 const seesGhosts = (viewer) => !isStaff(viewer);
 function addGhost(p) {
   const g = { p, timer: setTimeout(() => removeGhost(p.id, true), GHOST_MS) };
@@ -141,7 +164,7 @@ function roomCounts() {
   return c;
 }
 // 位置の更新はまとめて 0.1 秒ごとに1回送る（スマホの通信量を減らすため）
-const pendingMoves = new Map(); // userId -> [id, x, y, dir, moving]
+const pendingMoves = tenancy.local('pendingMoves', () => new Map()); // userId -> [id, x, y, dir, moving]
 const DIR_CODE = { up: 'u', down: 'd', left: 'l', right: 'r' };
 const r1 = (v) => Math.round(v * 10) / 10;
 function queueMove(p) { pendingMoves.set(p.id, [p.id, r1(p.x), r1(p.y), DIR_CODE[p.dir] || 'd', p.moving ? 1 : 0]); }
@@ -151,13 +174,11 @@ function flushMoves() {
   pendingMoves.clear();
 }
 
-let roomsTimer = null;
 function broadcastRooms() {
-  if (roomsTimer || !io) return;
-  roomsTimer = setTimeout(() => { roomsTimer = null; io.emit('rooms', roomCounts()); }, 100);
+  if (TS.roomsTimer || !io) return;
+  TS.roomsTimer = setTimeout(() => { TS.roomsTimer = null; io.emit('rooms', roomCounts()); }, 100);
 }
 
-let lastMorningKey = null; // ロビーの朝活の掲示板（変わったときだけ送る）
 const MENDAN_MAX = 3; // 講師室に入れる生徒・保護者は3人まで（先生・オーナーは数えない）
 // 入室チェック：権限と定員
 function entryError(p, roomId) {
@@ -212,7 +233,7 @@ function lowerHand(p, byName) {
 }
 
 // ═════════ 第3段階：授業（全体通話・画面共有） ═════════
-const classes = new Map(); // roomId -> { teacherId, teacherName, startedAt, mic, screen, graceTimer }
+const classes = tenancy.local('classes', () => new Map()); // roomId -> { teacherId, teacherName, startedAt, mic, screen, graceTimer }
 const GRACE_MS = Number(process.env.CLASS_GRACE_MS || 60_000);
 
 function classState() {
@@ -274,7 +295,7 @@ function endCall(call, reason, actorId) {
 
 // ───── スピーキング・ライティングテストの順番待ち（教室1） ─────
 const TEST_ROOM = 'class1';
-const testQ = { queue: [], booths: Object.fromEntries(SM.BOOTHS[TEST_ROOM].map(b => [`${b.x},${b.y}`, null])), leaveTimers: new Map() };
+const testQ = tenancy.local('testQ', () => ({ queue: [], booths: Object.fromEntries(SM.BOOTHS[TEST_ROOM].map(b => [`${b.x},${b.y}`, null])), leaveTimers: new Map() }));
 function boothOf(userId) { for (const [seat, id] of Object.entries(testQ.booths)) if (id === userId) return seat; return null; }
 function testState() {
   const name = (id) => { const o = online.get(id); return o ? o.user.display_name : '（いません）'; };
@@ -322,8 +343,8 @@ const isJHu = (u) => u.role === 'student' && /^中[123]$/.test(u.grade || '');
 const isHSu = (u) => u.role === 'student' && (/^高[123]$/.test(u.grade || '') || u.grade === '一般'); // 一般も高校生自習室の仲間
 const welcomeRoomOf = (p) => p.room === 'class2' && isES(p.user) ? 'es' : p.room === 'study' && isJHu(p.user) ? 'jh' : p.room === 'class3' && isHSu(p.user) ? 'hs' : null;
 const quietWelcome = (room) => room === 'es' || room === 'jh'; // 小学生・中学生：すわっている子だけ送れる・見えるのは2人だけ
-const welcomeSent = new Map(); // `${day}|${kind}|${from}>${to}` -> 時刻（1日1回）
-const welcomeGot = new Map();  // `${to}<${from}` -> もらった時刻（返せるか）
+const welcomeSent = tenancy.local('welcomeSent', () => new Map()); // `${day}|${kind}|${from}>${to}` -> 時刻（1日1回）
+const welcomeGot = tenancy.local('welcomeGot', () => new Map());  // `${to}<${from}` -> もらった時刻（返せるか）
 function welcomeKey(type, from, to) { return `${ganbari.jst().day}|${type}|${from}>${to}`; }
 function canSendWelcome(sender) { return !!(sender.user.role === 'student' && !sender.user.trial_until && welcomeRoomOf(sender) && (!quietWelcome(welcomeRoomOf(sender)) || sender.seat)); }
 function announceArrival(p) {
@@ -403,8 +424,7 @@ function sendCake(p, d) {
 }
 
 // ═════ おうちの人の誕生日：子どもからメッセージと勉強時間のプレゼント ═════
-let lastGiftDay = null; // 日がかわったら、おうちの人の誕生日カードを出しなおす
-const parentGiftLater = new Set(); // `${day}|${studentId}`：「あとで」を押した子は、その日はカードを自動では出さない（画面のボタンから開ける）
+const parentGiftLater = tenancy.local('parentGiftLater', () => new Set()); // `${day}|${studentId}`：「あとで」を押した子は、その日はカードを自動では出さない（画面のボタンから開ける）
 function offerParentGift(p, open = false) {
   if (!online.has(p.id) || online.get(p.id) !== p) return;
   try {
@@ -448,10 +468,11 @@ function deviceLabel(ua) {
 }
 
 function attach(httpServer) {
-  io = new Server(httpServer, { maxHttpBufferSize: 10_000, pingInterval: 20_000, pingTimeout: 20_000 });
+  ioSrv = new Server(httpServer, { maxHttpBufferSize: 10_000, pingInterval: 20_000, pingTimeout: 20_000 });
+  io = makeIo(ioSrv);
 
   // 認証：ログイン中の Cookie が必要。他サイトからの接続は拒否
-  io.use((socket, next) => {
+  ioSrv.use((socket, next) => {
     const req = socket.request;
     const origin = req.headers.origin;
     if (origin) {
@@ -462,10 +483,11 @@ function attach(httpServer) {
     const u = auth.userFromRequest(req);
     if (!u) return next(new Error('unauthorized'));
     socket.data.user = u;
+    socket.data.tenant = u.tenant; // 接続した人の塾（セッションから決めたもの）
     next();
   });
 
-  io.on('connection', (socket) => {
+  ioSrv.on('connection', (socket) => tenancy.run(socket.data.tenant, () => { tenantSocket(socket, socket.data.tenant);
     const user = socket.data.user;
 
     // 入室前の漢字テスト：まだ答えていない生徒は入れない（すぐの入り直しは除く）
@@ -1033,32 +1055,32 @@ function attach(httpServer) {
       } else io.emit('user-left', { id: p.id });
       broadcastRooms();
     });
-  });
+  }));
 
-  setInterval(flushMoves, 100).unref();
+  setInterval(() => tenancy.eachTenant(flushMoves, '動きの送信'), 100).unref();
 
   // 保護者は10分で自動で退室（1日1回）・保護者会のはじまり／おわり
-  setInterval(() => {
+  setInterval(() => tenancy.eachTenant(() => {
     meetingTick();
     const t = Date.now();
     for (const p of [...online.values()]) {
       if (p.user.role === 'parent' && p.visitEndsAt && t >= p.visitEndsAt && !parents.meetingOn() && !parents.mendanAllowed(p.id)) kickPresence(p, '今日の訪問はここまでです。また明日お待ちしています（1日1回・10分）');
     }
-  }, Number(process.env.PARENT_CHECK_MS || 5000)).unref();
+  }, '定期の仕事'), Number(process.env.PARENT_CHECK_MS || 5000)).unref();
 
   // 先生・オーナーがはなれたら、生徒の吹き出しを消す（10秒ごと）
-  setInterval(() => {
+  setInterval(() => tenancy.eachTenant(() => {
     for (const p of online.values()) {
       if (p.user.role !== 'student' || !p.topic || studentChatAllowed(p)) continue;
       p.topic = null;
       io.emit('user-updated', { id: p.id, topic: null });
       p.socket.emit('topic-cleared', { by: null });
     }
-  }, Number(process.env.TOPIC_CHECK_MS || 10_000)).unref();
+  }, '定期の仕事'), Number(process.env.TOPIC_CHECK_MS || 10_000)).unref();
 
   // 自習時間を1分ごとに数える（条件は ganbari.js・管理画面で設定）
   let dressupWasOpen = ganbari.dressupOpen();
-  setInterval(() => {
+  setInterval(() => tenancy.eachTenant(() => {
     try {
       // 着せかえ期間が始まった・終わったら、全員の見た目を更新
       const open = ganbari.dressupOpen();
@@ -1096,24 +1118,24 @@ function attach(httpServer) {
         const a = fun.morningDone(p.id);
         if (a !== !!p.asa) { p.asa = a; io.emit('user-updated', { id: p.id, asa: a }); }
       }
-      { const mb = fun.morningBoard(); const key = mb ? mb.day + mb.names.join(',') + mb.over + (mb.bdays || []).join(',') : ''; if (key !== lastMorningKey) { lastMorningKey = key; for (const o of online.values()) o.socket.emit('morning-board', mb && o.user.trial_until ? { ...mb, names: mb.names.map(() => '生徒'), bdays: [] } : mb); } }
+      { const mb = fun.morningBoard(); const key = mb ? mb.day + mb.names.join(',') + mb.over + (mb.bdays || []).join(',') : ''; if (key !== TS.lastMorningKey) { TS.lastMorningKey = key; for (const o of online.values()) o.socket.emit('morning-board', mb && o.user.trial_until ? { ...mb, names: mb.names.map(() => '生徒'), bdays: [] } : mb); } }
       for (const p of online.values()) { updateToday(p); refreshBirthday(p); refreshHS(p); refreshFollow(p); } // 日付が変わったときも 0 にもどる
       // 🌱 小学生：すわり続けた時間で、席の花を育てる（立ったら 0 にもどる）
       for (const p of online.values()) { const sp = sproutOf(p); if (sp !== (p.sprout || 0)) { const up = sp > (p.sprout || 0); p.sprout = sp; io.emit('user-updated', { id: p.id, sprout: sp }); if (up) p.socket.emit('sprout-up', { stage: sp }); } }
-      { const day = ganbari.jst().day; if (lastGiftDay && lastGiftDay !== day) for (const p of online.values()) if (p.user.role === 'student' && !p.user.trial_until) offerParentGift(p); lastGiftDay = day; }
+      { const day = ganbari.jst().day; if (TS.lastGiftDay && TS.lastGiftDay !== day) for (const p of online.values()) if (p.user.role === 'student' && !p.user.trial_until) offerParentGift(p); TS.lastGiftDay = day; }
       // 決めた曜日・時刻を過ぎても来ていない高校生を、先生に知らせる
       for (const s of ganbari.lateStudents(new Set(online.keys()))) notify.studentLate(s, online).catch(e => console.error('遅れの通知に失敗:', e.message));
     } catch (e) { console.error('自習時間の記録に失敗:', e.message); }
-  }, Number(process.env.STUDY_TICK_MS || 60_000)).unref();
+  }, '定期の仕事'), Number(process.env.STUDY_TICK_MS || 60_000)).unref();
 
   // ログインが無効になった接続を定期的に切る（強制ログアウト・期限切れの取りこぼし防止）
-  setInterval(() => {
+  setInterval(() => tenancy.eachTenant(() => {
     for (const p of online.values()) {
       const s = db.prepare('SELECT expires_at FROM sessions WHERE token_hash = ?').get(p.tokenHash);
       const u = db.prepare('SELECT is_active FROM users WHERE id = ?').get(p.id);
       if (!s || s.expires_at < now() || !u || !u.is_active) kickPresence(p, 'ログインが切れました。もう一度ログインしてください');
     }
-  }, 30_000).unref();
+  }, '定期の仕事'), 30_000).unref();
 
   return io;
 }
@@ -1183,7 +1205,7 @@ function presenceSweep() {
     p.socket.emit('presence-check', { seconds: Math.round(PRESENCE_GRACE / 1000) });
   }
 }
-setInterval(() => { try { presenceSweep(); } catch (e) { console.error('「いるよ」チェックに失敗:', e.message); } }, Number(process.env.PRESENCE_SWEEP_MS || 10_000)).unref();
+setInterval(() => tenancy.eachTenant(presenceSweep, '「いるよ」チェック'), Number(process.env.PRESENCE_SWEEP_MS || 10_000)).unref();
 
 function sendPts(p, earning = null) {
   try { const o = ptsOf(p); if (o) p.socket.emit('my-points', { ...o, earning }); } catch (e) { console.error('ポイントの表示に失敗:', e.message); }
@@ -1194,11 +1216,10 @@ function sendPts(p, earning = null) {
 // 30分おき（毎時0分・30分）に、講師室 → ろうかの端 → 講師室 と1往復して見せる。先生・オーナーの画面には出さない
 const patrolOn = () => getSetting('owner_patrol', process.env.NODE_TEST_CONTEXT ? '0' : '1') === '1'; // 自動テストの中だけは最初オフ
 const PATROL_TILES_PER_SEC = 2.4;
-let patrolRoute = null; // { home, path: [{x,y}], ownerId }
 function patrolSetup() {
   const owner = db.prepare("SELECT id FROM users WHERE role = 'owner' AND is_active = 1 ORDER BY id LIMIT 1").get();
   if (!owner) return null;
-  if (patrolRoute && patrolRoute.ownerId === owner.id) return patrolRoute;
+  if (TS.patrolRoute && TS.patrolRoute.ownerId === owner.id) return TS.patrolRoute;
   const zone = (id) => SM.ZONES.find(z => z.id === id);
   const mz = zone('mendan'), hz = zone('hall');
   const cx = (mz.x1 + mz.x2) / 2, cy = (mz.y1 + mz.y2) / 2;
@@ -1208,8 +1229,8 @@ function patrolSetup() {
   for (let x = hz.x1; x <= hz.x2 && !end; x++) for (const y of [16, 17, 15, 18]) if (SM.isWalkable(x, y) && !SM.isSeat(x, y) && SM.findPath(home.x, home.y, x, y)) { end = { x, y }; break; }
   if (!home || !end) return null;
   const go = SM.findPath(home.x, home.y, end.x, end.y) || [], back = SM.findPath(end.x, end.y, home.x, home.y) || [];
-  patrolRoute = { ownerId: owner.id, home, path: [home, ...go, ...back] };
-  return patrolRoute;
+  TS.patrolRoute = { ownerId: owner.id, home, path: [home, ...go, ...back] };
+  return TS.patrolRoute;
 }
 // 今の位置（時刻から決める）
 function patrolPos(now = Date.now()) {
@@ -1238,21 +1259,20 @@ function patrolPub() {
     seat: null, hand: false, handAt: 0, inPrivate: false, away: null, studyCam: false, topic: null, today: null, bday: false, cakes: null, kid: false, hs: false, title: null, plan: null,
     equip: equipView(staffEquip(u, {})), streak: 0, trial: false, asa: false, goalDone: false, follow: null, fx: null, bloom: false, bot: true };
 }
-let patrolShown = false, patrolLast = '';
 function patrolTick() {
   if (!io) return;
   const active = patrolActive();
   const viewers = [...online.values()].filter(patrolViewer);
-  if (!active) { if (patrolShown && !online.has((patrolRoute || {}).ownerId)) for (const o of viewers) o.socket.emit('user-left', { id: patrolRoute.ownerId }); patrolShown = false; return; }
+  if (!active) { if (TS.patrolShown && !online.has((TS.patrolRoute || {}).ownerId)) for (const o of viewers) o.socket.emit('user-left', { id: TS.patrolRoute.ownerId }); TS.patrolShown = false; return; }
   if (!viewers.length) return;
   const pb = patrolPub(); if (!pb) return;
-  if (!patrolShown) { patrolShown = true; patrolLast = ''; for (const o of viewers) o.socket.emit('user-joined', pb); return; }
+  if (!TS.patrolShown) { TS.patrolShown = true; TS.patrolLast = ''; for (const o of viewers) o.socket.emit('user-joined', pb); return; }
   const key = `${Math.round(pb.x)},${Math.round(pb.y)},${pb.dir},${pb.moving}`;
-  if (key === patrolLast) return;
-  patrolLast = key;
+  if (key === TS.patrolLast) return;
+  TS.patrolLast = key;
   for (const o of viewers) o.socket.volatile.emit('moves', [[pb.id, r1(pb.x), r1(pb.y), DIR_CODE[pb.dir] || 'd', pb.moving ? 1 : 0]]);
 }
-setInterval(() => { try { patrolTick(); } catch (e) { console.error('見回りに失敗:', e.message); } }, 250).unref();
+setInterval(() => tenancy.eachTenant(patrolTick, '見回り'), 250).unref();
 
 // ユーザーを削除したとき：接続を切り、退室後に残している姿も消す
 function forgetUser(userId) {
@@ -1480,8 +1500,7 @@ function meetingClosedMessage() {
   const m = parents.getMeeting();
   return `今は保護者会です。${m ? m.end : 'おわったら'}から入れます`;
 }
-let meetingWasOn = false;
-const soonNotified = new Set();
+const soonNotified = tenancy.local('soonNotified', () => new Set());
 function meetingTick() {
   if (!io) return;
   const phase = parents.meetingPhase(), m = parents.getMeeting();
@@ -1494,8 +1513,8 @@ function meetingTick() {
     }
   }
   const on = phase === 'on';
-  if (on === meetingWasOn) return;
-  meetingWasOn = on;
+  if (on === TS.meetingWasOn) return;
+  TS.meetingWasOn = on;
   for (const p of [...online.values()]) {
     if (on && p.user.role === 'student') {
       p.socket.emit('meeting-closed', { message: `保護者会の時間になりました。${m.end}から入れます` });

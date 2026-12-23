@@ -6,6 +6,7 @@
 //   ※ サンプルの級の分け方は目安です。先生が確認してください
 const crypto = require('crypto');
 const { db, now, getSetting, setSetting, audit } = require('./db');
+const tenancy = require('./tenancy');
 
 const LEVELS = ['9級', '8級', '7級', '6級', '5級', '4級', '3級', '準2級', '2級'];
 
@@ -183,8 +184,8 @@ function setConfig(p, actorId) {
 const levelsFor = (grade, c = getConfig()) => (grade && c.gradeLevels[grade]) || [];
 
 // ───────── 出題と答え合わせ ─────────
-const pending = new Map();  // userId -> { qid, choices, answer, level, word, at }
-const passedAt = new Map(); // userId -> 答えた時刻（入室の許可）
+const pending = tenancy.local('kanken-pending', () => new Map());  // userId -> { qid, choices, answer, level, word, at }
+const passedAt = tenancy.local('kanken-passedAt', () => new Map()); // userId -> 答えた時刻（入室の許可）
 const PASS_VALID_MS = 15 * 60_000;
 
 function hasQuestions(levels) {
@@ -203,7 +204,7 @@ function required(user, { quickRejoin = false } = {}) {
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 // 大人（大人英会話）：漢字のあとに英単語も1問（保護者の「今日の5問」の英単語の問題を使う）
-const wordStep = new Map(); // userId -> true（漢字が終わって、次は英単語）
+const wordStep = tenancy.local('kanken-wordStep', () => new Map()); // userId -> true（漢字が終わって、次は英単語）
 function wordQuestion(user) {
   const all = db.prepare("SELECT id, question, answer, wrong FROM parent_questions WHERE active = 1 AND subject = '英単語'").all();
   if (!all.length) return null;

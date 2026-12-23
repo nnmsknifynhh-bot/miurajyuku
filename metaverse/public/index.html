@@ -21,6 +21,9 @@
       </div>
 
       <form id="login-form" hidden>
+        <label class="field">塾コード<small class="hint">（三浦塾の方は空のままでOK）</small>
+          <input id="login-school" autocomplete="organization" autocapitalize="off" spellcheck="false" maxlength="24" placeholder="例：abc-juku">
+        </label>
         <label class="field">ログインID
           <input id="login-id" autocomplete="username" autocapitalize="off" spellcheck="false" required>
         </label>
@@ -48,6 +51,7 @@
 
       <form id="parent-form" hidden>
         <div class="notice"><b>👪 保護者の方の登録</b><br>塾からお渡しした「招待コード」を入れて、ログインIDとパスワードをご自分で決めてください。次からはそのID・パスワードでログインできます。</div>
+        <label class="field">塾コード<small class="hint">（三浦塾の方は空のままでOK）</small><input id="parent-school" autocapitalize="off" spellcheck="false" maxlength="24" placeholder="例：abc-juku"></label>
         <label class="field">招待コード<input id="parent-code" autocapitalize="characters" spellcheck="false" required placeholder="例：K7PX-29QM"></label>
         <label class="field">お名前（保護者どうしで表示されます）<input id="parent-name" maxlength="20" required placeholder="例：三浦（母）"></label>
         <label class="field">お子さんの画面での呼び名<select id="parent-label"><option value="">🏠 おうちの人（えらばない）</option><option>👩 ママ</option><option>👨 パパ</option><option>👵 おばあちゃん</option><option>👴 おじいちゃん</option><option>👩 お母さん</option><option>👨 お父さん</option></select><small>「見たよ」スタンプが「👨 パパから：がんばったね」のように届きます（ほかの子には出ません）</small></label>

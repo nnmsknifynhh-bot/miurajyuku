@@ -13,7 +13,8 @@ const enabled = !!(URL_ && KEY && SECRET);
 
 let service = enabled ? new RoomServiceClient(URL_.replace(/^ws/, 'http'), KEY, SECRET) : null;
 
-const lkRoomName = (roomId, kind = 'class') => `${PREFIX}${kind}-${roomId}`;
+// 通話の部屋の名前：三浦塾は今までのまま。ほかの塾は塾の番号をつける（ほかの塾の通話に入れないように）
+const lkRoomName = (roomId, kind = 'class') => { const t = require('./tenancy').current(); return `${PREFIX}${t.num ? `s${t.num}-` : ''}${kind}-${roomId}`; };
 const identityOf = (userId) => `u-${userId}`;
 
 /**

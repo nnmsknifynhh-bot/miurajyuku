@@ -13,7 +13,9 @@
     $('#tab-kanken-btn').hidden = !meta.canManageUsers;
     $('#tab-reading-btn').hidden = me.role !== 'owner';
     $('#tab-work-btn').hidden = me.role !== 'owner'; // 🧾 勤怠はオーナーだけ
-    $('#who').textContent = `${me.displayName}（${ROLE_LABEL[me.role]}）`;
+    const roleName = me.role === 'owner' && meta.school && !meta.school.main ? '教室長' : ROLE_LABEL[me.role]; // ほかの塾のオーナーは「教室長」
+    $('#who').textContent = `${me.displayName}（${roleName}）`;
+    $('#tab-platform-btn').hidden = !meta.isPlatform; // 🏢 全国の塾は全体のオーナーだけ
     $('#tab-users-btn').hidden = !meta.canManageUsers;
     $('#promote-grades').hidden = me.role !== 'owner';
     $('#tab-logs-btn').hidden = !meta.canManageUsers;
@@ -44,6 +46,7 @@
     if (tab === 'scores') window.AdminScores.load($('#tab-scores'), { api, toast });
     if (tab === 'prep') window.AdminPrep.load($('#tab-prep'), { api, toast });
     if (tab === 'work') window.AdminWork.load($('#tab-work'), { api, toast });
+    if (tab === 'platform') window.AdminPlatform.load($('#tab-platform'), { api, toast });
   }
 
   // ═════════ ユーザー ═════════

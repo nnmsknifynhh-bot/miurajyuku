@@ -4,6 +4,9 @@ const http = require('http');
 const express = require('express');
 const { db, now, transaction, audit, setSetting, getSetting } = require('./db');
 const auth = require('./auth');
+const tenancy = require('./tenancy');
+const platform = require('./platform');
+tenancy.patchExpress(); // すべての処理を、その人の塾のデータベースで動かす
 const { PERMISSIONS, KEYS, STUDENT_FORBIDDEN, defaultPermissions, can, canEnterRoom } = require('./permissions');
 const realtime = require('./realtime');
 const livekit = require('./livekit');
@@ -28,6 +31,15 @@ const PORT = Number(process.env.PORT || 3000);
 const app = express();
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || 1);
+
+// ── どの塾の処理か（いちばん最初に決める） ──
+// ログイン中なら、Cookie のセッションが本物だった塾。ログインしていなければ三浦塾。
+// 画面から送られてくる塾ID・生徒IDでは決めない（URL や ID を書きかえても、ほかの塾には入れない）
+app.use('/api', (req, res, next) => {
+  const u = auth.userFromRequest(req);
+  req.tenant = u ? u.tenant : tenancy.MAIN;
+  next();
+});
 
 // ── セキュリティヘッダー ──
 app.use((req, res, next) => {
@@ -110,9 +122,19 @@ app.get('/api/version', (req, res) => {
   res.json({ version: (process.env.RENDER_GIT_COMMIT || 'local').slice(0, 7), startedAt: STARTED_AT });
 });
 
+// ログインしていない人の合いことば（体験の招待リンク・保護者レポート）は、印の塾で処理する
+app.use(['/api/trial/info', '/api/trial/start', '/api/report-data'], (req, res, next) => {
+  const src = req.method === 'GET' ? req.query : (req.body || {}), key = req.path === '/' && req.baseUrl === '/api/report-data' ? 'token' : 'code';
+  const t = tenancy.untag(src[key]);
+  if (!t) return bad(res, 'リンクが正しくありません', 404);
+  req.tenant = t.store; src[key] = t.value;
+  next();
+});
+
 app.get('/api/setup-status', (req, res) => res.json({ needsSetup: userCount() === 0 }));
 
 app.post('/api/setup', (req, res) => {
+  if (req.tenant !== tenancy.MAIN) return bad(res, 'セットアップはできません', 409);
   if (userCount() > 0) return bad(res, 'セットアップは完了しています', 409);
   const loginId = String(req.body.loginId || '').trim();
   const displayName = cleanName(req.body.displayName);
@@ -133,7 +155,14 @@ app.post('/api/setup', (req, res) => {
 });
 
 // ═════════ ログイン / ログアウト ═════════
+// 塾コード（空なら三浦塾）。その塾のデータベースの中だけでログインする
 app.post('/api/login', (req, res) => {
+  const store = platform.byCode(req.body.school);
+  if (!store) return bad(res, '塾コードが見つかりません。塾の先生に確認してください', 401);
+  req.tenant = store;
+  return tenancy.run(store, () => loginIn(req, res));
+});
+function loginIn(req, res) {
   const loginId = String(req.body.loginId || '').trim().toLowerCase();
   const password = String(req.body.password || '');
   const ipKey = 'ip:' + req.ip, idKey = 'id:' + loginId;
@@ -155,7 +184,7 @@ app.post('/api/login', (req, res) => {
   auth.setSessionCookie(res, s.token, s.expires);
   audit(row.id, 'login.success', loginId, null, req.ip);
   res.json({ user: publicUser(auth.loadUser(row.id)) });
-});
+}
 
 app.post('/api/logout', (req, res) => {
   const u = auth.userFromRequest(req);
@@ -164,9 +193,11 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+// いまの塾（画面の塾名。三浦塾は main: true）
+const schoolInfo = () => { const t = tenancy.current(); return { name: t.name, code: t === tenancy.MAIN ? platform.MAIN_CODE : t.code, main: t === tenancy.MAIN }; };
 app.get('/api/me', auth.requireAuth, (req, res) => {
   res.json({
-    user: publicUser(req.user), rooms: listRooms(req.user),
+    user: publicUser(req.user), rooms: listRooms(req.user), school: schoolInfo(),
     features: { classCall: livekit.enabled, studyPhotos: realtime.studyPhotosEnabled(), faceTrial: facetrial.enabled() },
     // 保護者会の時間は、生徒は入れない
     trial: req.user.trial_until ? { until: req.user.trial_until, inviter: (db.prepare('SELECT display_name FROM users WHERE id = ?').get(referral.referrerOf(req.user.id)) || {}).display_name || null } : null,
@@ -378,7 +409,7 @@ app.get('/api/trial/info', (req, res) => {
   const c = referral.getConfig(), inv = referral.inviterOf(req.query.code);
   if (!c.trial) return res.json({ ok: false, error: 'いまは体験の受付をしていません' });
   if (!inv) return res.json({ ok: false, error: '招待のリンクが正しくありません' });
-  res.json({ ok: true, inviter: inv.role === 'parent' ? null : inv.name, days: referral.trialDays(), week: referral.weekOn() });
+  res.json({ ok: true, school: tenancy.current().name, inviter: inv.role === 'parent' ? null : inv.name, days: referral.trialDays(), week: referral.weekOn() });
 });
 // 体験をはじめる（体験用のアカウントを作ってログイン）
 app.post('/api/trial/start', (req, res) => {
@@ -396,13 +427,19 @@ app.get('/api/me/referral', auth.requireAuth, (req, res) => {
   const u = req.user;
   if (!['student', 'parent'].includes(u.role) || u.trial_until) return bad(res, '生徒と保護者の機能です', 403);
   const c = referral.getConfig(), code = referral.codeOf(u.id);
-  res.json({ code, path: '/#trial=' + code, trial: c.trial, days: referral.trialDays(), week: referral.weekOn() ? c.week : null,
+  res.json({ code, path: '/#trial=' + tenancy.tag(code), trial: c.trial, days: referral.trialDays(), week: referral.weekOn() ? c.week : null,
     pair: u.role === 'student' ? referral.pairOf(u.id) : null, rewards: { pairPoints: referral.PAIR_POINTS, parentPoints: referral.PARENT_POINTS } });
 });
 
 // ═════════ 保護者 ═════════
 // 招待コードで保護者が自分で登録する（ログインしていなくても使える）
 app.post('/api/parent/register', (req, res) => {
+  const store = platform.byCode(req.body && req.body.school);
+  if (!store) return bad(res, '塾コードが見つかりません。塾からのお知らせを確認してください');
+  req.tenant = store;
+  return tenancy.run(store, () => parentRegister(req, res));
+});
+function parentRegister(req, res) {
   const ipKey = 'ip:' + req.ip;
   if (auth.isLocked(ipKey)) return bad(res, `まちがいが続いたため、${auth.LOCK_MINUTES}分ほど待ってからためしてください`, 429);
   const b = req.body || {};
@@ -426,7 +463,7 @@ app.post('/api/parent/register', (req, res) => {
   const s = auth.createSession(id, req);
   auth.setSessionCookie(res, s.token, s.expires);
   res.status(201).json({ user: publicUser(auth.loadUser(id)) });
-});
+}
 const requireParent = (req, res, next) => (req.user.role === 'parent' ? next() : bad(res, '保護者の機能です', 403));
 // きょうだいを追加
 app.post('/api/parent/link', auth.requireAuth, requireParent, (req, res) => {
@@ -663,6 +700,8 @@ admin.get('/meta', (req, res) => {
     rooms: db.prepare('SELECT id, name, type FROM rooms ORDER BY sort_order').all(),
     canManageUsers: req.user.role === 'owner',
     canManageRooms: can(req.user, 'manage_classroom'),
+    isPlatform: req.tenant === tenancy.MAIN && req.user.role === 'owner', // 全体のオーナー（全国の塾の画面）
+    school: schoolInfo(),
   });
 });
 
@@ -1106,7 +1145,7 @@ admin.post('/ganbari/reports', requireOwner, (req, res) => {
     const u = auth.loadUser(id);
     if (!u || u.role !== 'student') continue;
     const token = ganbari.createReport(id, term, req.body.comment, req.user.id);
-    out.push({ userId: id, name: u.display_name, grade: u.grade, path: '/report#' + token });
+    out.push({ userId: id, name: u.display_name, grade: u.grade, path: '/report#' + tenancy.tag(token) });
   }
   if (!out.length) return bad(res, '生徒が見つかりません', 404);
   res.json({ reports: out, term });
@@ -1232,6 +1271,42 @@ app.get('/api/work/report/:id/photo', auth.requireAuth, (req, res) => {
 app.delete('/api/me/work/report/:id', auth.requireAuth, (req, res) => { const r = work.deleteMyReport(req.user, Number(req.params.id)); if (r.error) return bad(res, r.error); res.json(r); });
 admin.put('/work/report/:id', requireOwner, (req, res) => { const r = work.decideReport(Number(req.params.id), req.body || {}, req.user.id); if (r.error) return bad(res, r.error); res.json(r); });
 app.use('/api/admin', admin);
+
+// ═════════ 全国の塾（全体のオーナーだけ） ═════════
+// 全体のオーナー＝三浦塾のオーナー。塾の登録・契約の状態・利用状況（人数だけ）を見る。
+// 生徒の名前などの個人情報は、ここでは出さない。
+const requirePlatform = (req, res, next) => (req.tenant === tenancy.MAIN && req.user.role === 'owner' ? next() : bad(res, 'この操作は許可されていません', 403));
+const schoolView = (r, store) => ({ num: r.num, code: r.code, name: r.name, status: r.status, plan: r.plan || null, note: r.note || null, createdAt: r.created_at, usage: platform.usage(store) });
+app.get('/api/platform/schools', auth.requireAuth, requirePlatform, (req, res) => {
+  const main = { num: 0, code: platform.MAIN_CODE, name: tenancy.MAIN.name, status: 'active', plan: null, note: null, created_at: null };
+  res.json({ schools: [schoolView(main, tenancy.MAIN), ...platform.list().map(r => schoolView(r, platform.openSchool(r)))] });
+});
+// 新しい塾を登録して、教室長のアカウントを作る（教材・テストは空から始まる）
+app.post('/api/platform/schools', auth.requireAuth, requirePlatform, (req, res) => {
+  const b = req.body || {};
+  const loginId = String(b.adminLoginId || '').trim().toLowerCase(), displayName = cleanName(b.adminName);
+  if (!RE_LOGIN.test(loginId)) return bad(res, '教室長のログインIDは半角英数字と _ . - の3〜32文字にしてください');
+  const e = validateName(displayName) || validatePassword(b.adminPassword);
+  if (e) return bad(res, e);
+  const r = platform.createSchool({ code: b.code, name: b.name });
+  if (r.error) return bad(res, r.error, /使われて/.test(r.error) ? 409 : 400);
+  tenancy.run(r.store, () => transaction(() => {
+    const u = db.prepare('INSERT INTO users (login_id, display_name, role, password_hash, avatar_color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(loginId, displayName, 'owner', auth.hashPassword(b.adminPassword), '#f59e0b', now(), now());
+    db.prepare('INSERT INTO permissions (user_id) VALUES (?)').run(u.lastInsertRowid);
+    audit(null, 'school.created', loginId, { by: 'platform' }, req.ip);
+  }));
+  audit(req.user.id, 'platform.school_created', r.store.code, { num: r.store.num }, req.ip);
+  const snap = require('./pgsnapshot'); // 再起動で消えないように、すぐ保存する
+  Promise.all([snap.saveNow('platform'), snap.saveNow(r.store.id)]).catch(e => console.error('新しい塾の保存に失敗:', e.message));
+  res.status(201).json({ school: { num: r.store.num, code: r.store.code, name: r.store.name } });
+});
+app.patch('/api/platform/schools/:num', auth.requireAuth, requirePlatform, (req, res) => {
+  const r = platform.updateSchool(Number(req.params.num), req.body || {});
+  if (r.error) return bad(res, r.error, r.status || 400);
+  audit(req.user.id, 'platform.school_updated', String(req.params.num), { status: r.store.status }, req.ip);
+  res.json({ ok: true });
+});
 app.use('/api', (req, res) => bad(res, '見つかりません', 404));
 
 // ── 画面 ──
@@ -1261,6 +1336,7 @@ app.use((err, req, res, _next) => {
 function createServer() {
   const server = http.createServer(app);
   realtime.attach(server);
+  tenancy.setReady();
   return server;
 }
 
