@@ -26,7 +26,7 @@
     nav.append(prev, el('h3', 'sec wk-month', `🧾 ${y}年${Number(mo)}月の勤務`), next);
     const csv = el('a', 'btn small secondary', '⬇ CSV'); csv.href = '/api/admin/work/csv?month=' + month;
     nav.append(csv);
-    head.append(nav, el('p', 'muted', '先生ごとの時間割（曜日と時間）どおりの勤務が、毎月自動で入ります。休み・代わりの先生・時間がちがう日だけ、日付を押して直してください。月末に「確定」すると、その月の金額が決まります（確定すると直せません。直すときは「確定をとりけす」）。'));
+    head.append(nav, el('p', 'muted', '先生ごとの時間割（曜日と時間）どおりの勤務が、毎月自動で入ります。休み・代わりの先生・時間がちがう日だけ、カレンダーの日付を押して直してください。時間割にないイレギュラーな授業は、カレンダーの「＋」の日を押して足せます。月末に「確定」すると、その月の金額が決まります（確定すると直せません。直すときは「確定をとりけす」）。'));
     head.append(el('p', 'wk-total', `この月の合計（全員）：${yen(d.total)}`));
     const pendAll = d.teachers.reduce((a, t) => a + (t.reports || []).filter(r => r.status === 'pending').length, 0);
     if (pendAll) head.append(el('p', 'sr-badge warn', `🧑‍🏫 講師室からの授業の報告が ${pendAll}件、確認まちです（先生ごとの欄で時給を入れて「勤怠に入れる」）`));
@@ -100,34 +100,41 @@
         tb.append(tbody); tw.append(tb); rb.append(tw); sec.append(rb);
       }
 
-      // カレンダー（勤務の日だけ）
-      const cal = el('div', 'wk-days');
+      // 📅 カレンダー（月のマス目）。時間割の日は自動で入る。空いている日を押すと、イレギュラーな授業日を足せる
       const others = d.teachers.filter(x => x.id !== t.id);
-      for (const day of t.days) {
-        const chip = el('button', 'wk-day st-' + day.status); chip.type = 'button';
-        const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : day.slots && day.slots.length > 1 && day.status !== 'normal' ? day.slots.map(x => `${x.start}〜${x.end}`).join('・') : `${day.start}〜${day.end}`;
-        chip.append(el('b', null, `${md(day.day)}(${day.weekday})${day.holiday ? '㊗' : ''}`), el('span', null, what));
-        if (day.minutes && t.byRate && (t.byRate.length > 1 || day.hourlySet)) chip.append(el('small', null, (day.parts && day.parts.length > 1 ? day.parts.map(p => yen(p.rate)).join('／') : yen(day.rate)) + (day.hourlySet ? '（手入力）' : '')));
-        if (day.status === 'sub') chip.append(el('small', null, `${day.subFor.name}の代わり`));
-        if (day.status === 'custom') chip.append(el('small', null, '時間を変更'));
-        if (day.status === 'extra') chip.append(el('small', null, '追加'));
-        const subj = reps.filter(r => r.day === day.day && r.status === 'approved').map(r => `${r.grade}・${r.subject}`);
-        if (subj.length) chip.append(el('small', null, '🧑‍🏫 ' + subj.join('・')));
-        chip.disabled = locked;
-        chip.onclick = () => openDay(t, day, others);
-        cal.append(chip);
+      const byDay = new Map(t.days.map(x => [x.day, x]));
+      const closed = new Set(d.closed);
+      const [cy, cm] = month.split('-').map(Number);
+      const first = new Date(Date.UTC(cy, cm - 1, 1)).getUTCDay(), last = new Date(Date.UTC(cy, cm, 0)).getUTCDate();
+      const cal = el('div', 'wk-cal');
+      WD.forEach((w, i) => cal.append(el('div', 'wk-cal-h' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), w)));
+      for (let i = 0; i < first; i++) cal.append(el('div', 'wk-cal-blank'));
+      for (let n = 1; n <= last; n++) {
+        const ds = `${month}-${String(n).padStart(2, '0')}`, wd = (first + n - 1) % 7, day = byDay.get(ds);
+        const cell = el('button', 'wk-cal-d' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '')); cell.type = 'button';
+        cell.append(el('b', null, `${n}${day && day.holiday ? '㊗' : ''}`));
+        if (day) {
+          cell.classList.add('st-' + day.status);
+          const what = day.status === 'off' ? (day.sub ? `休み→${day.sub.name}` : '休み') : day.status === 'closed' ? '休校' : day.slots && day.slots.length > 1 && day.status !== 'normal' ? day.slots.map(x => `${x.start}〜${x.end}`).join(' ') : `${day.start}〜${day.end}`;
+          cell.append(el('span', null, what));
+          if (day.minutes && t.byRate && (t.byRate.length > 1 || day.hourlySet)) cell.append(el('small', null, (day.parts && day.parts.length > 1 ? day.parts.map(p => yen(p.rate)).join('／') : yen(day.rate)) + (day.hourlySet ? '（手入力）' : '')));
+          if (day.status === 'sub') cell.append(el('small', null, `${day.subFor.name}の代わり`));
+          if (day.status === 'custom') cell.append(el('small', null, '時間を変更'));
+          if (day.status === 'extra') cell.append(el('small', null, '➕ 追加'));
+          const subj = reps.filter(r => r.day === ds && r.status === 'approved').map(r => `${r.grade}・${r.subject}`);
+          if (subj.length) cell.append(el('small', null, '🧑‍🏫 ' + subj.join('・')));
+          cell.onclick = () => openDay(t, day, others);
+        } else if (closed.has(ds)) {
+          cell.classList.add('st-closed'); cell.append(el('span', null, '休校')); cell.disabled = true;
+        } else {
+          cell.classList.add('wk-cal-empty'); cell.append(el('span', 'wk-cal-plus', '＋'));
+          cell.title = 'この日に授業を足す';
+          cell.onclick = () => openAdd(t, ds, wd);
+        }
+        if (locked) cell.disabled = true;
+        cal.append(cell);
       }
-      if (!t.days.length) cal.append(el('span', 'muted', 'この月の勤務はありません'));
-      sec.append(cal);
-      if (!locked) {
-        const add = el('div', 'gb-row wk-add');
-        const di = el('input'); di.type = 'date'; di.min = month + '-01'; di.max = month + '-31';
-        const s1 = el('input'); s1.type = 'time'; s1.value = '20:00'; const e1 = el('input'); e1.type = 'time'; e1.value = '22:00';
-        const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.placeholder = `時給（空＝${t.hourly}円）`; hr.style.width = '150px';
-        const ab = el('button', 'btn small secondary', '＋ 日を足す'); ab.type = 'button';
-        ab.onclick = () => { if (!di.value) return toast('日付をえらんでください'); call('PUT', '/api/admin/work/day', { userId: t.id, day: di.value, status: 'extra', append: true, start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }, '足しました'); };
-        add.append(di, s1, el('span', null, '〜'), e1, hr, ab); sec.append(add);
-      }
+      sec.append(cal, el('small', 'muted', locked ? '確定ずみの月は直せません。' : '色のついた日＝勤務の日（押すと休み・代わり・時間を直せます）。「＋」の日を押すと、イレギュラーな授業日を足せます。'));
 
       // 合計と確定
       const sum = el('div', 'wk-sum');
@@ -168,6 +175,25 @@
       const close = el('button', 'btn', 'とじる'); close.type = 'button'; close.onclick = () => dlg.close();
       const acts = el('div', 'dialog-actions'); acts.append(close);
       b.append(img, acts); dlg.append(b); dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+    }
+
+    // ── イレギュラーな授業日を足すダイアログ ──
+    function openAdd(t, ds, wd) {
+      const dlg = el('dialog'); const b = el('div', 'dialog-body');
+      b.append(el('h2', null, `${t.name}先生　${md(ds)}(${WD[wd]})に授業を足す`));
+      const base = (t.schedule.find(s => s.days.includes(wd)) || t.schedule[0] || { start: '20:00', end: '22:00' });
+      const row = el('div', 'gb-row');
+      const s1 = el('input'); s1.type = 'time'; s1.value = base.start; const e1 = el('input'); e1.type = 'time'; e1.value = base.end;
+      const hr = el('input'); hr.type = 'number'; hr.min = 0; hr.max = 100000; hr.step = 10; hr.style.width = '120px'; hr.placeholder = `空＝${t.hourly}円`;
+      row.append(s1, el('span', null, '〜'), e1, el('span', null, '時給'), hr, el('span', null, '円'));
+      b.append(row, el('small', 'muted', '時給は空なら、いつもの時給です。'));
+      const acts = el('div', 'dialog-actions');
+      const cancel = el('button', 'btn secondary', 'やめる'); cancel.type = 'button'; cancel.onclick = () => dlg.close();
+      const ok = el('button', 'btn', '足す'); ok.type = 'button';
+      ok.onclick = async () => { dlg.close(); await call('PUT', '/api/admin/work/day', { userId: t.id, day: ds, status: 'extra', append: true, start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }, '授業日を足しました'); };
+      acts.append(cancel, ok); b.append(acts); dlg.append(b);
+      dlg.addEventListener('close', () => dlg.remove());
+      document.body.append(dlg); dlg.showModal();
     }
 
     // ── 1日を直すダイアログ ──
