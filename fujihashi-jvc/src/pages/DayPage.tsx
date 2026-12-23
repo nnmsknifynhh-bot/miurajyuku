@@ -3,10 +3,9 @@ import { useStore } from '../store';
 import { Amt, Card, Field, Modal, NumInput, Review, Seg, TopBar, go, useRecordDate } from '../components/ui';
 import { nextReceiptNo } from '../lib/receipts';
 import { KIND_CHOICES, KIND_LABEL, kindOf, fareBalance, tollYen, actLabel, addDuty, calcGas, collectFare, dayTitle, defaultFare, driverBase, driverFare, carFare, perCarMode, duplicateIssues, fareNotice, fareStats, handPrep, editPrep, unhandPrep, newActivity, payDriver, riderFare, ROLE_SHORT, syncDriverPayments } from '../lib/day';
-import { FUNDING, CATEGORY, prepGroups, settlePrep } from '../lib/expense';
+import { FUNDING, CATEGORY, personKey, prepGroups, settlePrep } from '../lib/expense';
 import { voidTx } from '../lib/ledger';
 import { dayLabel } from '../lib/holidays';
-import { compact } from '../lib/carParser';
 import type { ActKind, Activity, AppData, DayPage as Day, DriverPayment, GasCalc, Role } from '../lib/types';
 import { newCamp } from '../lib/camp';
 import { CampSections } from './Camps';
@@ -99,8 +98,8 @@ export function ActivityPage(props: { dayId: string; actId: string }) {
     }, msg);
   // この活動の経費（活動の指定が無い古い経費は、活動が1つの日だけ表示）
   const exps = d.expenses.filter((e) => !e.campId && e.dayId === day.id && (e.activityId === act.id || (!e.activityId && single))); // 合宿の【部費から】は合宿の欄に出す
-  const people = new Set(act.duties.map((x) => compact(x.name)));
-  const groups = prepGroups(d).filter((g) => g.dayId === day.id && (single || people.has(compact(g.person))));
+  const people = new Set(act.duties.map((x) => personKey(x.name)));
+  const groups = prepGroups(d).filter((g) => g.dayId === day.id && (single || people.has(personKey(g.person))));
   const canDelete = !d.txs.some((t) => !t.voided && (t.related?.activityId === act.id || (!!act.campId && t.related?.kind === 'camp' && t.related.id === act.campId))) && !act.duties.some((x) => x.handedTxId);
 
   return (
@@ -822,7 +821,7 @@ function PrepEditModal(props: { dayId: string; act: Activity; dutyId: string; on
   const [name, setName] = useState(du.name);
   const [amount, setAmount] = useState<number | undefined>(tx?.amount ?? du.amount ?? undefined);
   const [date, setDate] = useState(tx?.date ?? '');
-  const settled = d.prepSettlements.some((s) => s.dayId === props.dayId && compact(s.person) === compact(du.name));
+  const settled = d.prepSettlements.some((s) => s.dayId === props.dayId && personKey(s.person) === personKey(du.name));
   const save = () => {
     try {
       update((x) => editPrep(x, props.dayId, props.act.id, du.id, { name, amount: amount ?? 0, date: date || tx?.date || '' }), '準備金を修正しました（出納帳も直しました）');

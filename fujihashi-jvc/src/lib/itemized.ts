@@ -4,8 +4,7 @@
 import type { AppData, ExpenseCategory, Side, Tx } from './types';
 import { SIDE_LABEL } from './types';
 import { actLabel, fareBalance } from './day';
-import { CATEGORY, prepGroups } from './expense';
-import { compact } from './carParser';
+import { CATEGORY, personKey, prepGroups } from './expense';
 import { receiptNosForTx } from './receipts';
 import { sideView } from './side';
 import { fiscalYearOf, fmtDate } from './util';
@@ -24,7 +23,7 @@ export interface ItemRow { date: string; order: string; no: string; col: ItemCol
 
 /** 1つの側（男子または女子）の項目別の行（全期間）。opening = 繰越（列には入れず残高だけ） */
 export function itemRows(v: AppData): ItemRow[] {
-  const key = (dayId: string, person: string) => `${dayId}|${compact(person)}`;
+  const key = (dayId: string, person: string) => `${dayId}|${personKey(person)}`;
   const settled = new Set(prepGroups(v).filter((g) => g.settled).map((g) => key(g.dayId, g.person)));
   const rows: ItemRow[] = [];
   const fare = new Map<string, { dayId: string; signed: number; lastIn?: string; lastOut?: string; order: string; nIn: number; paid: number; got: number }>();

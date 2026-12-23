@@ -1334,3 +1334,22 @@ describe('同期: 大きなデータでも暗号化できる', () => {
     expect(await decryptPayload(c, enc)).toBe(big);
   });
 });
+
+import { prepGroups as pg } from '../src/lib/expense';
+describe('準備金: 当番「森」と購入者「森母」を同じ人として精算', () => {
+  it('名前の後ろの 母・父・さん を無視して1つにまとめる', () => {
+    const d = sampleData();
+    const day = d.days.find((x) => x.activities.some((a) => a.duties.length))!;
+    const act = day.activities.find((a) => a.duties.length)!;
+    const du = act.duties[0];
+    Object.assign(du, { name: '森', amount: 3000, cancelled: false });
+    delete du.handedTxId;
+    handPrep(d, day.id, act.id, du.id, day.date);
+    d.expenses.push({ id: 'e1', date: day.date, purchaser: '森母', items: 'お茶', category: 'drink', amount: 625, funding: 'advance', dayId: day.id, receiptIds: [], createdAt: '2026-12-20T00:00:00Z' } as never);
+    const gs = pg(d).filter((g) => g.dayId === day.id && g.person.startsWith('森'));
+    expect(gs.length).toBe(1);
+    expect(gs[0].handed).toBe(3000);
+    expect(gs[0].spent).toBe(625);
+    expect(gs[0].diff).toBe(-2375);
+  });
+});

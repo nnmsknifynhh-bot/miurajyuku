@@ -41,6 +41,9 @@ export interface PrepGroup {
   label: string;
 }
 
+/** 当番と購入者を同じ人として照合するための名前（「森」「森母」「森さん」を同じにする） */
+export const personKey = (name: string) => compact(name).replace(/(さん|母|父|ママ|パパ)$/, '') || compact(name);
+
 /** 活動日×当番ごとの「準備金 − 購入額」 */
 export function prepGroups(d: AppData): PrepGroup[] {
   const out: PrepGroup[] = [];
@@ -49,20 +52,20 @@ export function prepGroups(d: AppData): PrepGroup[] {
     for (const { du } of allDuties(day)) {
       if (!du.handedTxId) continue;
       const tx = d.txs.find((t) => t.id === du.handedTxId);
-      const k = compact(du.name);
+      const k = personKey(du.name);
       const g = people.get(k) ?? { handed: 0, spent: 0, name: du.name };
       g.handed += tx?.amount ?? 0;
       people.set(k, g);
     }
     for (const e of d.expenses) {
       if (e.dayId !== day.id || e.funding !== 'advance') continue;
-      const k = compact(e.purchaser);
+      const k = personKey(e.purchaser);
       const g = people.get(k) ?? { handed: 0, spent: 0, name: e.purchaser };
       g.spent += e.amount;
       people.set(k, g);
     }
     for (const g of people.values()) {
-      const done = d.prepSettlements.filter((s) => s.dayId === day.id && compact(s.person) === compact(g.name));
+      const done = d.prepSettlements.filter((s) => s.dayId === day.id && personKey(s.person) === personKey(g.name));
       const settledDiff = done.reduce((a, s) => a + s.diff, 0);
       const diff = g.spent - g.handed;
       // あとからレシートが追加・削除されたら、残りの差額を再び未精算にする
@@ -75,11 +78,11 @@ export function prepGroups(d: AppData): PrepGroup[] {
 
 /** 差額精算: 多く使った→差額を支払う、余った→返してもらう */
 export function settlePrep(d: AppData, dayId: string, person: string, date = today()) {
-  const g = prepGroups(d).find((x) => x.dayId === dayId && compact(x.person) === compact(person));
+  const g = prepGroups(d).find((x) => x.dayId === dayId && personKey(x.person) === personKey(person));
   if (!g) throw new AppError('精算対象が見つかりません');
   if (g.settled) throw new AppError('すでに精算済みです');
   const r = g.remaining;
-  const n = d.prepSettlements.filter((s) => s.dayId === dayId && compact(s.person) === compact(person)).length;
+  const n = d.prepSettlements.filter((s) => s.dayId === dayId && personKey(s.person) === personKey(person)).length;
   let txId: string | undefined;
   if (r !== 0) {
     const tx = addTx(d, {
