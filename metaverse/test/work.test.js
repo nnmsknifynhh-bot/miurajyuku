@@ -72,6 +72,14 @@ test('確定すると直せない・とりけすと直せる。CSV。先生は�
   assert.equal((await http('POST', '/api/admin/work/confirm', { month: M, userId: haru.id }, owner)).status, 200);
   const h = T(await view(), haru.id); assert.ok(h.confirmed); assert.equal(h.confirmed.amount, h.amount);
   assert.match((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-09', status: 'off' }, owner)).data.error, /確定ずみ/);
+  // 確定したあとで時間割（曜日・時給）を変えても、確定した月の勤務と金額は変わらない
+  const before = h.days.map(d => `${d.day}:${d.status}:${d.minutes}`).join(',');
+  const old = (await http('GET', `/api/admin/work?month=${M}`, null, owner)).data.teachers.find(x => x.id === haru.id);
+  assert.equal((await http('PUT', `/api/admin/work/teacher/${haru.id}`, { hourly: 2500, schedule: [{ days: [1], start: '18:00', end: '19:00' }] }, owner)).status, 200);
+  const after = T(await view(), haru.id);
+  assert.equal(after.days.map(d => `${d.day}:${d.status}:${d.minutes}`).join(','), before);
+  assert.equal(after.minutes, h.minutes); assert.equal(after.amount, h.amount); assert.equal(after.hourly, h.hourly);
+  assert.equal((await http('PUT', `/api/admin/work/teacher/${haru.id}`, { hourly: old.hourly, schedule: old.schedule }, owner)).status, 200);
   assert.equal((await http('POST', '/api/admin/work/confirm', { month: M, userId: haru.id, on: false }, owner)).status, 200);
   assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-09', status: 'off' }, owner)).status, 200);
   const res = await fetch(base + '/api/admin/work/csv?month=' + M, { headers: { Cookie: owner } });
