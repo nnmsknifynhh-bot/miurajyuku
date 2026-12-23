@@ -195,13 +195,16 @@ function teacherMonth(userId, month) {
     days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0), parts, rate: parts.length ? parts[0].rate : base.rate,
       slots: sch.map(s => ({ start: s.start, end: s.end, hourly: s.hourly != null ? s.hourly : null, rate: s.hourly != null ? s.hourly : st.hourly, minutes: span(s.start, s.end) })) });
   }
+  // 確定ずみの月は、確定したときの勤務の記録をそのまま出す（あとで時間割や時給を変えても、確定した月は変わらない）
+  const c0 = confirmedOf(month, userId), saved = c0 ? parse(c0.detail, null) : null;
+  if (Array.isArray(saved)) { days.length = 0; for (const d of saved) days.push({ ...d, parts: Array.isArray(d.parts) ? d.parts : [], minutes: d.minutes || 0 }); }
   for (const d of days) d.yen = Math.round(d.parts.reduce((a, p) => a + p.minutes * p.rate, 0) / 60);
   const minutes = days.reduce((a, d) => a + d.minutes, 0), hourly = st ? st.hourly : 0;
   // 時給ごとの時間（曜日・時間割・手入力で時給がちがうとき、内訳を出す）
   const byRate = {}; for (const d of days) for (const p of d.parts) byRate[p.rate] = (byRate[p.rate] || 0) + p.minutes;
   const c = confirmedOf(month, userId);
   return {
-    id: t.id, name: t.name, hourly, schedule: st ? st.schedule : [], days, reports: reportsOf(userId, month), lesson: lessonDefault(userId),
+    id: t.id, name: t.name, hourly: c && Array.isArray(saved) ? c.hourly : hourly, schedule: st ? st.schedule : [], days, reports: reportsOf(userId, month), lesson: lessonDefault(userId),
     workDays: days.filter(d => d.minutes > 0).length, minutes, amount: Math.round(days.reduce((a, d) => a + d.parts.reduce((x, p) => x + p.minutes * p.rate, 0), 0) / 60),
     byRate: Object.entries(byRate).map(([rate, m]) => ({ rate: Number(rate), minutes: m })).sort((a, b) => a.rate - b.rate),
     confirmed: c ? { at: c.confirmed_at, minutes: c.minutes, amount: c.amount, hourly: c.hourly } : null,
