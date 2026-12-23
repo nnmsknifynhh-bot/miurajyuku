@@ -180,6 +180,8 @@ function teacherMonth(userId, month) {
     const base = { day, weekday: WD[weekdayOf(day)], holiday: isHoliday(day), scheduled: sch.map(s => `${s.start}〜${s.end}`), rate: rateOn(st, day) };
     // parts：時給ごとの時間（同じ日に時給のちがう時間割があれば、分けて計算する）
     const one = (rate, minutes) => ({ rate, parts: minutes ? [{ rate, minutes }] : [] });
+    // 休校の日は、その先生の「休み」「時間を変更」より休校を優先（追加・代わりの授業だけは残す）
+    if (closed.has(day) && !(r && (r.status === 'extra' || r.status === 'sub'))) { days.push({ ...base, status: 'closed', minutes: 0, parts: [] }); continue; }
     if (r && r.status === 'off') { days.push({ ...base, status: 'off', minutes: 0, parts: [], sub: subsFor.has(day) ? { id: subsFor.get(day), name: name(subsFor.get(day)) } : null }); continue; }
     if (r && (r.status === 'custom' || r.status === 'extra' || r.status === 'sub')) {
       const sl = slotsOf(r).map(x => ({ start: x.start, end: x.end, hourly: x.hourly != null ? x.hourly : null, rate: x.hourly != null ? x.hourly : base.rate, minutes: span(x.start, x.end) }));
@@ -188,7 +190,6 @@ function teacherMonth(userId, month) {
       days.push({ ...base, rate: sl[0].rate, parts, slots: sl, status: r.status, start: sl[0].start, end: sl[sl.length - 1].end, minutes: sl.reduce((a, x) => a + x.minutes, 0), hourlySet: sl.some(x => x.hourly != null), subFor: r.sub_for ? { id: r.sub_for, name: name(r.sub_for) } : null });
       continue;
     }
-    if (closed.has(day)) { days.push({ ...base, status: 'closed', minutes: 0, parts: [] }); continue; }
     const pm = new Map(); for (const s of sch) { const rt = s.hourly != null ? s.hourly : st.hourly; pm.set(rt, (pm.get(rt) || 0) + span(s.start, s.end)); }
     const parts = [...pm].map(([rate, minutes]) => ({ rate, minutes }));
     days.push({ ...base, status: 'normal', start: sch[0].start, end: sch[sch.length - 1].end, minutes: sch.reduce((a, s) => a + span(s.start, s.end), 0), parts, rate: parts.length ? parts[0].rate : base.rate,
