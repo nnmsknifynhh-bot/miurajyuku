@@ -150,6 +150,7 @@ export function Fees() {
                       rest={rest}
                       hasCollections={b.collections.length > 0}
                       onSet={(p) => setBill(b.id, p)}
+                      onDelete={() => confirm(`${h?.name ?? ''} の${Number(month.slice(5))}月分の月謝袋を削除しますか？`) && update((x) => void (x.bills = x.bills.filter((y) => y.id !== b.id || y.collections.length > 0)), '月謝袋を削除しました')}
                       onCollect={(amt) => {
                         let colId = '';
                         update(
@@ -177,7 +178,7 @@ export function Fees() {
   );
 }
 
-function BillRow(props: { amount: number; distributedOn?: string; dueDate: string; rest: number; hasCollections: boolean; onSet: (p: Record<string, unknown>) => void; onCollect: (n: number) => void }) {
+function BillRow(props: { amount: number; distributedOn?: string; dueDate: string; rest: number; hasCollections: boolean; onSet: (p: Record<string, unknown>) => void; onCollect: (n: number) => void; onDelete: () => void }) {
   const [amt, setAmt] = useState(props.rest);
   const [open, setOpen] = useState(false);
   return (
@@ -207,6 +208,13 @@ function BillRow(props: { amount: number; distributedOn?: string; dueDate: strin
             <input type="date" value={props.dueDate} onChange={(e) => e.target.value && props.onSet({ dueDate: e.target.value })} />
           </Field>
         </div>
+      )}
+      {open && (
+        props.hasCollections ? (
+          <div className="muted" style={{ fontSize: 13 }}>集金の記録があるため削除できません。先に「✓ 集金」の横の「取消」で集金を取り消してください。</div>
+        ) : (
+          <button className="btn small danger" style={{ alignSelf: 'flex-start' }} onClick={props.onDelete}>🗑 この月謝袋を削除</button>
+        )
       )}
     </div>
   );
