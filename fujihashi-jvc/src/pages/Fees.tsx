@@ -59,7 +59,7 @@ export function Fees() {
         <JoinCard date={date} />
         {feesMonthlyDeposit(d) && (() => {
           const st = feeDepositStatus(d, month);
-          if (st.pendingAmount <= 0 && st.entered <= 0) return null;
+          if (!bills.length) return null;
           const m = Number(month.slice(5));
           return (
             <Card title={`📒 ${m}月分の月謝を出納帳に入れる`}>
@@ -70,23 +70,24 @@ export function Fees() {
                   <tr><td><b>まだ入れていない分</b></td><td className="num"><b>{yen(st.pendingAmount)}</b></td></tr>
                 </tbody>
               </table>
-              {st.pendingAmount > 0 ? (
+              {st.entered > 0 && st.pendingAmount <= 0 && st.unpaid === 0 ? (
+                <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>集金した月謝は、すべて出納帳に入れました。</div>
+              ) : (
                 <>
                   {st.unpaid > 0 ? (
-                    <div className="alert warn" style={{ display: 'block', marginTop: 8 }}>まだ {st.unpaid}家庭 が未回収です。全員そろってから入れるのがおすすめです（先に入れて、残りをあとから入れることもできます）。</div>
+                    <div className="alert warn" style={{ display: 'block', marginTop: 8 }}>まだ {st.unpaid}家庭 が未回収です。全員の集金が済むと押せるようになります。</div>
                   ) : (
                     <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>全員分そろいました。</div>
                   )}
                   <button
                     className="btn ok block"
                     style={{ marginTop: 8 }}
+                    disabled={st.unpaid > 0 || st.pendingAmount <= 0}
                     onClick={() => confirm(`${m}月分の月謝 ${yen(st.pendingAmount)}（${st.households}家庭）を、出納帳に入金として入れますか？`) && update((x) => void depositFees(x, month, date), `${m}月女子部費 ${yen(st.pendingAmount)} を出納帳に入れました`)}
                   >
-                    📥 {yen(st.pendingAmount)} を出納帳に入れる（{m}月女子部費）
+                    📥 {st.unpaid > 0 ? '' : `${yen(st.pendingAmount)} を`}出納帳に入れる（{m}月女子部費）
                   </button>
                 </>
-              ) : (
-                <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>集金した月謝は、すべて出納帳に入れました。</div>
               )}
               <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>出納帳に入れるまでは、月謝は現金残高に入りません。現金チェックのときは、月謝袋のお金を除いて数えてください。</div>
             </Card>
@@ -461,7 +462,8 @@ function HouseholdModal(props: { h: Household; canDelete?: boolean; onDelete?: (
 /** 男子の月謝の受け渡し（女子: 預かった記録、男子: 渡した状況の確認） */
 function FeeTransferCard(props: { date: string }) {
   const { data: d, full, update } = useStore();
-  const months = boysFeeMonths(full).filter((m) => m.collected > 0 || m.transferred > 0);
+  // 月謝袋がある月はいつも出す（全員の集金が済むまでボタンは押せない）
+  const months = boysFeeMonths(full).filter((m) => m.billed > 0 || m.transferred > 0);
   const [amt, setAmt] = useState<Record<string, number>>({});
   const girls = d.side === 'girls';
   const transfers = (full.feeTransfers ?? []).filter((t) => !full.txs.some((x) => x.id === t.txId && x.voided));
@@ -484,7 +486,7 @@ function FeeTransferCard(props: { date: string }) {
                     集金済み {yen(m.collected)}・預かり済み {yen(m.transferred)}
                   </div>
                 </div>
-                {m.rest > 0 ? <span className="chip warn">未受け渡し {yen(m.rest)}</span> : <span className="chip ok">受け渡し済</span>}
+                {m.rest > 0 ? <span className="chip warn">未受け渡し {yen(m.rest)}</span> : m.collected > 0 ? <span className="chip ok">受け渡し済</span> : <span className="chip">集金前</span>}
               </div>
               {done.map((t) => (
                 <div key={t.id} className="row" style={{ gap: 6 }}>
@@ -500,16 +502,17 @@ function FeeTransferCard(props: { date: string }) {
                   )}
                 </div>
               ))}
-              {girls && m.rest > 0 && (
+              {girls && (m.rest > 0 || (m.unpaid > 0 && m.transferred === 0)) && (
                 <div className="row" style={{ flexWrap: 'nowrap' }}>
                   <div style={{ width: 120 }}>
                     <NumInput value={value} onChange={(n) => setAmt({ ...amt, [m.month]: n })} />
                   </div>
-                  <button className="btn ok" style={{ flex: 1 }} onClick={() => update((x) => void receiveBoysFees(x, m.month, value, props.date), `${Number(m.month.slice(5))}月分 男子の月謝 ${yen(value)} を預かりました`)}>
+                  <button className="btn ok" style={{ flex: 1 }} disabled={m.unpaid > 0 || !(value > 0)} onClick={() => update((x) => void receiveBoysFees(x, m.month, value, props.date), `${Number(m.month.slice(5))}月分 男子の月謝 ${yen(value)} を預かりました`)}>
                     📥 男子から預かった{Number(m.month.slice(5))}月分 {yen(value)} を出納帳に入れる
                   </button>
                 </div>
               )}
+              {girls && m.unpaid > 0 && <div className="muted" style={{ fontSize: 12 }}>男子の月謝がまだ {m.unpaid}家庭 未回収です。男子の会計係が全員の集金を記録すると押せるようになります。</div>}
             </li>
           );
         })}

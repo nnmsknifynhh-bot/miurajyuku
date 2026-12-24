@@ -119,17 +119,20 @@ export function removeCollection(d: AppData, billId: string, collectionId: strin
 // ---------- 男子の月謝を女子の会計係が預かる ----------
 
 /** 男子の月謝: 月ごとの集金額と、女子に渡した額（full = 男女すべてのデータ） */
-export function boysFeeMonths(full: AppData): { month: string; collected: number; transferred: number; rest: number }[] {
-  const map = new Map<string, { collected: number; transferred: number }>();
+export function boysFeeMonths(full: AppData): { month: string; collected: number; transferred: number; rest: number; billed: number; unpaid: number }[] {
+  const map = new Map<string, { collected: number; transferred: number; billed: number; unpaid: number }>();
+  const get = (m: string) => map.get(m) ?? { collected: 0, transferred: 0, billed: 0, unpaid: 0 };
   for (const b of full.bills) {
     if ((b.side ?? 'boys') !== 'boys') continue;
-    const m = map.get(b.month) ?? { collected: 0, transferred: 0 };
+    const m = get(b.month);
     m.collected += collected(b);
+    m.billed++;
+    if (outstanding(b) > 0) m.unpaid++;
     map.set(b.month, m);
   }
   for (const t of full.feeTransfers ?? []) {
     if (t.txId && full.txs.some((x) => x.id === t.txId && x.voided)) continue; // 取り消した預かり
-    const m = map.get(t.month) ?? { collected: 0, transferred: 0 };
+    const m = get(t.month);
     m.transferred += t.amount;
     map.set(t.month, m);
   }
