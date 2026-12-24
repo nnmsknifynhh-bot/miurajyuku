@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Check, Field, Modal, NumInput, TopBar, useRecordDate } from '../components/ui';
-import { JOIN_LABEL, autoFee, cancelJoin, collectJoin, householdFee, joinAmount, joinDue, boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
+import { JOIN_LABEL, autoFee, cancelJoin, collectJoin, householdFee, joinAmount, joinDue, boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, feeDepositStatus, feesMonthlyDeposit, depositFees, joinToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
 import { voidTx } from '../lib/ledger';
 import { parseRoster } from '../lib/roster';
 import type { AppData, Household } from '../lib/types';
@@ -57,6 +57,41 @@ export function Fees() {
           </div>
         </div>
         <JoinCard date={date} />
+        {feesMonthlyDeposit(d) && (() => {
+          const st = feeDepositStatus(d, month);
+          if (st.pendingAmount <= 0 && st.entered <= 0) return null;
+          const m = Number(month.slice(5));
+          return (
+            <Card title={`📒 ${m}月分の月謝を出納帳に入れる`}>
+              <table className="sum-table">
+                <tbody>
+                  <tr><td>集金済み（チェックした分）</td><td className="num">{yen(st.entered + st.pendingAmount)}</td></tr>
+                  <tr><td>出納帳に入れた分</td><td className="num">{yen(st.entered)}</td></tr>
+                  <tr><td><b>まだ入れていない分</b></td><td className="num"><b>{yen(st.pendingAmount)}</b></td></tr>
+                </tbody>
+              </table>
+              {st.pendingAmount > 0 ? (
+                <>
+                  {st.unpaid > 0 ? (
+                    <div className="alert warn" style={{ display: 'block', marginTop: 8 }}>まだ {st.unpaid}家庭 が未回収です。全員そろってから入れるのがおすすめです（先に入れて、残りをあとから入れることもできます）。</div>
+                  ) : (
+                    <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>全員分そろいました。</div>
+                  )}
+                  <button
+                    className="btn ok block"
+                    style={{ marginTop: 8 }}
+                    onClick={() => confirm(`${m}月分の月謝 ${yen(st.pendingAmount)}（${st.households}家庭）を、出納帳に入金として入れますか？`) && update((x) => void depositFees(x, month, date), `${m}月女子部費 ${yen(st.pendingAmount)} を出納帳に入れました`)}
+                  >
+                    📥 {yen(st.pendingAmount)} を出納帳に入れる（{m}月女子部費）
+                  </button>
+                </>
+              ) : (
+                <div className="alert ok" style={{ display: 'block', marginTop: 8 }}>集金した月謝は、すべて出納帳に入れました。</div>
+              )}
+              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>出納帳に入れるまでは、月謝は現金残高に入りません。現金チェックのときは、月謝袋のお金を除いて数えてください。</div>
+            </Card>
+          );
+        })()}
         <FeeTransferCard date={date} />
         <Card title="月謝袋の作成">
           <div className="stack">
@@ -170,6 +205,8 @@ export function Fees() {
         <p className="muted">
           {feesToCash(d)
             ? '月謝は受け取ると現金残高（出納帳）に入金として記録されます。'
+            : feesMonthlyDeposit(d)
+            ? '月謝は「受取」を押しても集金のチェックだけです。全員そろったら、上の「出納帳に入れる」で1か月分をまとめて入金にします。'
             : '月謝は集金したかどうかのチェックだけで、現金残高（出納帳）には入りません（集まったら女子の会計係にまとめて渡します）。'}
           一部だけ受け取った場合は金額を変えて「受取」を押すと、未回収額が残ります。
         </p>
@@ -541,7 +578,7 @@ function JoinCard(props: { date: string }) {
         ))}
       </ul>
       {done.length > 0 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>受け取り済み: {done.map(({ c }) => c.name).join('、')}</div>}
-      <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>名簿で「新しく入部」にチェックした選手が出ます。{feesToCash(d) ? '受け取ると現金残高に入ります。' : '月謝と同じく、受け取りのチェックだけです（現金残高には入りません）。'}</div>
+      <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>名簿で「新しく入部」にチェックした選手が出ます。{joinToCash(d) ? '受け取ると現金残高に入ります。' : '月謝と同じく、受け取りのチェックだけです（現金残高には入りません）。'}</div>
     </Card>
   );
 }

@@ -83,7 +83,7 @@ export interface Household {
 }
 
 /** 月謝の集金記録（現金残高には入れない。女子の会計係にまとめて渡す） */
-export interface FeeCollection { id: ID; date: string; amount: number; txId?: ID }
+export interface FeeCollection { id: ID; date: string; amount: number; txId?: ID; depositTxId?: ID } // depositTxId = 月ごとにまとめて出納帳に入れた入金
 
 export interface FeeBill {
   id: ID;
@@ -244,7 +244,7 @@ export interface Camp {
 
 export type TxCategory = 'yarikuri' | 'fee' | 'feeTransfer' | 'transport' | 'driver' | 'prep' | 'prepSettle' | 'expense' | 'camp' | 'join' | 'opening' | 'other';
 
-export interface TxRelated { kind: 'fee' | 'day' | 'expense' | 'camp' | 'join'; id: ID; subId?: ID; activityId?: ID }
+export interface TxRelated { kind: 'fee' | 'day' | 'expense' | 'camp' | 'join' | 'feeMonth'; id: ID; subId?: ID; activityId?: ID }
 
 export interface TxRevision {
   at: string;

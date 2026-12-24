@@ -193,7 +193,7 @@ export function SettingsPage() {
               <Check
                 checked={feesToCash(d)}
                 onChange={(b) => set((x) => void (x.feesToCash = { ...x.feesToCash, [d.side ?? 'boys']: b }))}
-                label={`${SIDE_LABEL[d.side ?? 'boys']}の月謝を現金残高に入れる（入れない場合は集金チェックだけ）`}
+                label={`${SIDE_LABEL[d.side ?? 'boys']}の月謝を受け取るたびに現金残高に入れる（入れない場合は集金チェックだけ。女子は全員そろったら月謝の画面で1か月分をまとめて出納帳に入れます）`}
               />
               <div className="muted" style={{ marginBottom: 4 }}>月謝の回収期限（要確認）</div>
               <Seg<DueRule>

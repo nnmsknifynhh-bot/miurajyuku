@@ -1,4 +1,4 @@
-import { FEE_BY_GRADE_DEFAULT, type AppData, type Child, type FeeBill, type FeeByGrade, type Household, type JoinPaid, type Settings } from './types';
+import { FEE_BY_GRADE_DEFAULT, SIDE_LABEL, type AppData, type Child, type FeeBill, type FeeByGrade, type FeeCollection, type Household, type JoinPaid, type Settings } from './types';
 import { addTx, AppError, voidTx } from './ledger';
 import { addMonths, monthEnd, normalizeText, today, uid } from './util';
 
@@ -28,10 +28,56 @@ export function createBills(d: AppData, month: string, distributedOn?: string): 
   return { created, missing };
 }
 
-/** 月謝の集金を現金残高に入れるか（男子: 入れない＝集金チェックだけ、女子: 入れる。設定で変更可） */
+/** 月謝の集金を受け取るたびに現金残高に入れるか（未設定は 入れない＝集金チェックだけ。女子は全員そろったら月ごとにまとめて出納帳に入れる） */
 export function feesToCash(d: AppData): boolean {
   const side = d.side ?? 'boys';
+  return d.settings.feesToCash?.[side] ?? false;
+}
+
+/** 入会金・スポーツ保険を現金残高に入れるか（女子は入れる。男子は月謝と同じ設定） */
+export function joinToCash(d: AppData): boolean {
+  const side = d.side ?? 'boys';
   return d.settings.feesToCash?.[side] ?? side === 'girls';
+}
+
+/** 月ごとにまとめて出納帳に入れる側か（女子で、受け取るたびには入れない設定のとき） */
+export const feesMonthlyDeposit = (d: AppData) => (d.side ?? 'boys') === 'girls' && !feesToCash(d);
+
+const activeTx = (d: AppData, id?: string) => !!id && d.txs.some((t) => t.id === id && !t.voided);
+
+/** その月の月謝のうち、まだ出納帳に入れていない集金 */
+export function feeDepositStatus(d: AppData, month: string) {
+  const bills = d.bills.filter((b) => b.month === month);
+  const pending: { bill: FeeBill; c: FeeCollection }[] = [];
+  let entered = 0;
+  for (const b of bills)
+    for (const c of b.collections) {
+      if (activeTx(d, c.txId) || activeTx(d, c.depositTxId)) entered += c.amount;
+      else pending.push({ bill: b, c });
+    }
+  const pendingAmount = pending.reduce((a, x) => a + x.c.amount, 0);
+  const unpaid = bills.filter((b) => outstanding(b) > 0).length;
+  return { pending, pendingAmount, entered, unpaid, households: new Set(pending.map((x) => x.bill.householdId)).size };
+}
+
+/** 集まった月謝を、月ごとにまとめて出納帳に入金として記録（例: 12月女子部費（15家庭）） */
+export function depositFees(d: AppData, month: string, date = today()) {
+  const st = feeDepositStatus(d, month);
+  if (st.pendingAmount <= 0) throw new AppError('出納帳に入れていない月謝はありません');
+  const m = Number(month.slice(5));
+  const n = d.txs.filter((t) => t.related?.kind === 'feeMonth' && t.related.id === month).length;
+  const tx = addTx(d, {
+    date,
+    counterparty: '月謝袋',
+    amount: st.pendingAmount,
+    direction: 'in',
+    category: 'fee',
+    description: `${m}月${SIDE_LABEL[d.side ?? 'boys']}部費（${st.households}家庭）`,
+    related: { kind: 'feeMonth', id: month },
+    sourceKey: `feeMonth:${d.side ?? 'boys'}:${month}:${n}`,
+  });
+  for (const x of st.pending) x.c.depositTxId = tx.id;
+  return tx;
 }
 
 /** 月謝の集金。男子は集金チェックだけ、女子は現金の入金も記録 */
@@ -65,6 +111,7 @@ export function removeCollection(d: AppData, billId: string, collectionId: strin
   const b = d.bills.find((x) => x.id === billId);
   if (!b) throw new AppError('月謝が見つかりません');
   const c = b.collections.find((x) => x.id === collectionId);
+  if (c && activeTx(d, c.depositTxId)) throw new AppError('出納帳に入れたあとの月謝です。先に出納帳でその入金（〇月部費）を取り消してください');
   if (c?.txId && d.txs.some((t) => t.id === c.txId && !t.voided)) voidTx(d, c.txId, '月謝の集金チェックを取り消し');
   b.collections = b.collections.filter((x) => x.id !== collectionId);
 }
@@ -177,7 +224,7 @@ export function collectJoin(d: AppData, householdId: string, childId: string, ki
   if (c[kind]) throw new AppError(`${JOIN_LABEL[kind]}はすでに受け取っています`);
   const amount = joinAmount(d.settings, kind);
   const rec: JoinPaid = { date, amount };
-  if (feesToCash(d) && amount > 0) {
+  if (joinToCash(d) && amount > 0) {
     rec.txId = addTx(d, { date, counterparty: h.guardian || h.name, amount, direction: 'in', category: 'join', description: `${JOIN_LABEL[kind]}（${c.name}）`, related: { kind: 'join', id: h.id, subId: `${c.id}:${kind}` }, sourceKey: `join:${c.id}:${kind}` }).id;
   }
   c[kind] = rec;

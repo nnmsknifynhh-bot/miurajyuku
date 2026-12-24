@@ -4,7 +4,7 @@ import type { AppData, Tx } from './types';
 import { activeTxs, balance, CATEGORY_LABEL } from './ledger';
 import { actLabel, driverFare, fareStats, perCarMode, parkingDue } from './day';
 import { prepGroups } from './expense';
-import { feesToCash, joinAmount, joinDue, JOIN_LABEL, outstanding } from './fees';
+import { feeDepositStatus, feesMonthlyDeposit, feesToCash, joinAmount, joinDue, joinToCash, JOIN_LABEL, outstanding } from './fees';
 import { campStats } from './camp';
 import { duplicateExpensePairs, expenseLine } from './dupExpense';
 import { fmtDate, today, yen } from './util';
@@ -115,8 +115,8 @@ export function pendingCandidates(d: AppData, t = today()): Candidate[] {
       const h = d.households.find((x) => x.id === b.householdId);
       out.push({ dir: 'in', group: '月謝', label: `${Number(b.month.slice(5))}月分：${h?.name ?? ''}`, amount: rest, link: '#/fees' });
     }
-    for (const j of joinDue(d)) for (const k of j.kinds) out.push({ dir: 'in', group: '入会金・スポーツ保険', label: `${j.c.name}：${JOIN_LABEL[k]}`, amount: joinAmount(d.settings, k), link: '#/fees' });
   }
+  if (joinToCash(d)) for (const j of joinDue(d)) for (const k of j.kinds) out.push({ dir: 'in', group: '入会金・スポーツ保険', label: `${j.c.name}：${JOIN_LABEL[k]}`, amount: joinAmount(d.settings, k), link: '#/fees' });
   for (const c of d.camps ?? []) {
     if (c.closedAt) continue;
     const st = campStats(d, c);
@@ -152,6 +152,14 @@ export function cashCheck(d: AppData, actual: number, t = today()) {
   const cands = pendingCandidates(d, t).filter((c) => c.dir === dir);
   const txs = activeTxs(d).filter((x) => x.date <= t);
 
+  // 0. まだ出納帳に入れていない月謝（女子: 全員そろってから月ごとにまとめて入れる）
+  if (feesMonthlyDeposit(d) && diff > 0) {
+    const months = [...new Set(d.bills.map((b) => b.month))].sort();
+    const rows = months.map((mo) => ({ mo, a: feeDepositStatus(d, mo).pendingAmount })).filter((x) => x.a > 0);
+    const sum = rows.reduce((a, x) => a + x.a, 0);
+    if (sum > 0)
+      hints.push({ level: sum === m ? 'exact' : 'likely', title: `まだ出納帳に入れていない月謝 ${yen(sum)} が手元にあります`, detail: `${rows.map((x) => `${Number(x.mo.slice(5))}月分 ${yen(x.a)}`).join('、')}。月謝袋のお金を除いて数えるか、全員そろったら月謝の画面で「出納帳に入れる」を押してください。`, link: '#/fees' });
+  }
   // 1. 差額になる組み合わせ（1〜3件）。「記録し忘れ」と「記録したのに実際は動いていないお金」の両方から探す
   hints.push(...combos(d, cands, txs, diff));
   // 3. 記録した取引のミス

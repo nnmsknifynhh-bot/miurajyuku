@@ -600,7 +600,7 @@ describe('大会参加費・会計から直接支払い', () => {
 });
 
 import { sideView, mergeSide } from '../src/lib/side';
-import { boysFeeMonths, receiveBoysFees, feesToCash } from '../src/lib/fees';
+import { boysFeeMonths, receiveBoysFees, feesToCash, feesMonthlyDeposit, feeDepositStatus, depositFees, removeCollection as rmCol } from '../src/lib/fees';
 import { ledgerCsvCombined } from '../src/lib/csv';
 
 describe('男子・女子の切り替え', () => {
@@ -626,13 +626,14 @@ describe('男子・女子の切り替え', () => {
     expect(csv).toContain('女子,');
     expect(csv).toContain('男女合計');
   });
-  it('女子の月謝は現金に入り、男子の月謝を預かれる', () => {
+  it('女子の月謝は全員そろったらまとめて出納帳に入れ、男子の月謝を預かれる', () => {
     let full = sampleData();
     const boysCollected = boysFeeMonths(full).reduce((a, m) => a + m.collected, 0);
     expect(boysCollected).toBeGreaterThan(0);
     const g = sideView(full, 'girls');
-    expect(feesToCash(g)).toBe(true);
-    expect(feesToCash(sideView(full, 'boys'))).toBe(false);
+    expect(feesToCash(g)).toBe(false);
+    expect(feesMonthlyDeposit(g)).toBe(true);
+    expect(feesMonthlyDeposit(sideView(full, 'boys'))).toBe(false);
     const m = boysFeeMonths(full).find((x) => x.collected > 0)!;
     receiveBoysFees(g, m.month, m.collected, '2026-12-31');
     full = mergeSide(full, g, 'girls');
@@ -643,7 +644,15 @@ describe('男子・女子の切り替え', () => {
     g3.households = parseRoster('青木 花子, 5年, 青木母', 2500);
     createBills(g3, '2027-01');
     collectFee(g3, g3.bills[0].id, 2500);
+    expect(balance(g3)).toBe(m.collected); // 受け取っただけでは現金残高に入らない
+    expect(feeDepositStatus(g3, '2027-01').pendingAmount).toBe(2500);
+    const tx = depositFees(g3, '2027-01', '2027-01-31');
+    expect(tx.description).toBe('1月女子部費（1家庭）');
     expect(balance(g3)).toBe(m.collected + 2500);
+    expect(feeDepositStatus(g3, '2027-01').pendingAmount).toBe(0);
+    expect(() => depositFees(g3, '2027-01')).toThrow();
+    // 出納帳に入れたあとの集金は、入金を取り消すまで取り消せない
+    expect(() => rmCol(g3, g3.bills[0].id, g3.bills[0].collections[0].id)).toThrow(/出納帳/);
     expect(() => receiveBoysFees(sideView(full, 'boys'), m.month, 100)).toThrow(/女子/);
   });
 });
