@@ -177,6 +177,7 @@ function teacherMonth(userId, month) {
   for (const day of daysOfMonth(month)) {
     const sch = scheduledOn(st, day), r = rows.get(day);
     if (!sch.length && !r) continue;
+    if (r && r.status === 'deleted') continue; // 削除した日：カレンダーにも計算にも出さない
     const base = { day, weekday: WD[weekdayOf(day)], holiday: isHoliday(day), scheduled: sch.map(s => `${s.start}〜${s.end}`), rate: rateOn(st, day) };
     // parts：時給ごとの時間（同じ日に時給のちがう時間割があれば、分けて計算する）
     const one = (rate, minutes) => ({ rate, parts: minutes ? [{ rate, minutes }] : [] });
@@ -258,6 +259,11 @@ function setDay(b, actorId) {
     const e = clearSub(); if (e) return { error: e };
     put(userId, 'off', null, null, null);
     if (sub) put(sub.id, 'sub', s, en, userId, hr);
+  } else if (status === 'deleted') {
+    // 削除：その日の勤務をなくす（休みとも出さない）。時間割の日は「削除」の印を残し、予定のない日は記録を消す
+    const e = clearSub(); if (e) return { error: e };
+    if (sch.length) put(userId, 'deleted', null, null, null);
+    else db.prepare('DELETE FROM work_days WHERE user_id = ? AND day = ?').run(userId, day);
   } else if (status === 'custom' || status === 'extra') {
     // slots があれば1日に何個か。なければ start・end・hourly の1つ
     let list = Array.isArray(b.slots) ? b.slots : [{ start: b.start, end: b.end, hourly: hr }];
