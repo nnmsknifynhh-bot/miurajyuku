@@ -506,7 +506,7 @@ function FeeTransferCard(props: { date: string }) {
                     <NumInput value={value} onChange={(n) => setAmt({ ...amt, [m.month]: n })} />
                   </div>
                   <button className="btn ok" style={{ flex: 1 }} onClick={() => update((x) => void receiveBoysFees(x, m.month, value, props.date), `${Number(m.month.slice(5))}月分 男子の月謝 ${yen(value)} を預かりました`)}>
-                    📥 {yen(value)} を預かった
+                    📥 男子から預かった{Number(m.month.slice(5))}月分 {yen(value)} を出納帳に入れる
                   </button>
                 </div>
               )}
@@ -533,7 +533,7 @@ function FeeTransferCard(props: { date: string }) {
               setFreeAmt(undefined);
             }}
           >
-            📥 {freeAmt ? yen(freeAmt) : ''} 男子から預かった
+            📥 男子から預かった{Number(freeMonth.slice(5))}月分 {freeAmt ? `${yen(freeAmt)} ` : ""}を出納帳に入れる
           </button>
         </div>
       )}
