@@ -187,3 +187,10 @@ tr.kq-auto td { background: #fff8e1; }
 .wk-cal-empty:hover .wk-cal-plus { opacity: 1; }
 .wk-cal-d:disabled { cursor: default; }
 @media (max-width: 600px) { .wk-cal-d { min-height: 60px; padding: 3px; } .wk-cal-d > span, .wk-cal-d > small { font-size: 10px; } }
+
+/* 勤怠のダイアログ：スマホで右にはみ出さない */
+.wk-dlg .dialog-body > * { min-width: 0; max-width: 100%; }
+.wk-dlg .gb-check { overflow-wrap: anywhere; }
+.wk-dlg .dialog-actions { flex-wrap: wrap; justify-content: flex-end; }
+.wk-dlg .wk-slot { flex-wrap: wrap; }
+@media (max-width: 480px) { .wk-dlg .wk-slot input[type=time] { width: 108px !important; } }

@@ -169,7 +169,7 @@
 
     // ── 板書の写真を見る ──
     function showPhoto(t, r) {
-      const dlg = el('dialog'); const b = el('div', 'dialog-body');
+      const dlg = el('dialog', 'wk-dlg'); const b = el('div', 'dialog-body');
       b.append(el('h2', null, `📸 ${t.name}先生　${md(r.day)}(${r.weekday}) ${r.start}〜${r.end}　${r.grade}・${r.subject}`));
       const img = el('img'); img.src = `/api/work/report/${r.id}/photo`; img.alt = '板書の写真'; img.style.cssText = 'max-width:100%;max-height:70vh;border-radius:8px';
       img.onerror = () => { img.replaceWith(el('p', 'muted', '写真が見つかりません（45日たって消えたかもしれません）')); };
@@ -180,7 +180,7 @@
 
     // ── イレギュラーな授業日を足すダイアログ ──
     function openAdd(t, ds, wd) {
-      const dlg = el('dialog'); const b = el('div', 'dialog-body');
+      const dlg = el('dialog', 'wk-dlg'); const b = el('div', 'dialog-body');
       b.append(el('h2', null, `${t.name}先生　${md(ds)}(${WD[wd]})に授業を足す`));
       const base = (t.schedule.find(s => s.days.includes(wd)) || t.schedule[0] || { start: '20:00', end: '22:00' });
       const row = el('div', 'gb-row');
@@ -193,6 +193,11 @@
       const cl = el('button', 'btn secondary', '🏫 休校日にする'); cl.type = 'button';
       cl.onclick = () => { if (!confirm(`${md(ds)}を休校日にしますか？（この日は、どの先生も勤務になりません）`)) return; dlg.close(); call('PUT', '/api/admin/work/closed', { day: ds, on: true }, '休校日にしました'); };
       acts.append(cl);
+      if (t.schedule.some(s => s.days.includes(wd))) {
+        const back = el('button', 'btn secondary', '↩ 時間割にもどす'); back.type = 'button'; back.title = '削除した日を、時間割どおりにもどす';
+        back.onclick = () => { dlg.close(); call('PUT', '/api/admin/work/day', { userId: t.id, day: ds, status: 'normal' }, '時間割にもどしました'); };
+        acts.append(back);
+      }
       const ok = el('button', 'btn', '足す'); ok.type = 'button';
       ok.onclick = async () => { dlg.close(); await call('PUT', '/api/admin/work/day', { userId: t.id, day: ds, status: 'extra', append: true, start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }, '授業日を足しました'); };
       acts.append(cancel, ok); b.append(acts); dlg.append(b);
@@ -202,17 +207,18 @@
 
     // ── 1日を直すダイアログ ──
     function openDay(t, day, others) {
-      const dlg = el('dialog'); const b = el('div', 'dialog-body');
+      const dlg = el('dialog', 'wk-dlg'); const b = el('div', 'dialog-body');
       b.append(el('h2', null, `${t.name}先生　${md(day.day)}(${day.weekday})`));
       if (day.scheduled.length) b.append(el('p', 'muted', `時間割：${day.scheduled.join('・')}`));
       const opt = (v, label) => { const l = el('label', 'gb-check'); const r = el('input'); r.type = 'radio'; r.name = 'wk-st'; r.value = v; l.append(r, document.createTextNode(label)); b.append(l); return r; };
       const cur = day.status === 'closed' ? 'closed' : day.status === 'normal' ? 'normal' : day.status === 'off' ? 'off' : 'custom';
       const rN = day.scheduled.length ? opt('normal', '予定どおり（時間割の時間）') : null;
-      const rO = opt('off', day.scheduled.length ? '休み' : 'この日の勤務を消す');
+      const rO = day.scheduled.length ? opt('off', '休み') : null;
       const subRow = el('div', 'gb-row'); const ss = el('select'); ss.append(new Option('代わりの先生なし', ''));
       others.forEach(o => ss.append(new Option(`代わり：${o.name}先生`, String(o.id)))); ss.value = day.sub ? String(day.sub.id) : '';
       if (day.scheduled.length) { subRow.append(ss); b.append(subRow); }
       const rX = opt('closed', '🏫 休校日にする（塾がお休み。全員の勤務がなくなります）');
+      const rD = opt('deleted', '🗑 削除（この日の勤務をカレンダーから消す）');
       const rC = opt('custom', '時間・時給を変える（1日に2つ以上の時間も入れられます）');
       const toCustom = () => { if (rN && rN.checked) rC.checked = true; };
       // 時間の行（はじめ〜おわり・時給）。「＋ 時間を足す」で 9:00〜12:00 と 13:00〜16:00 のように分けられる
@@ -227,7 +233,7 @@
         const o = { row, get: () => ({ start: s1.value, end: e1.value, hourly: hr.value === '' ? null : Number(hr.value) }) };
         del.onclick = () => { if (slotRows.length <= 1) return; slotRows.splice(slotRows.indexOf(o), 1); row.remove(); toCustom(); };
         s1.oninput = toCustom; e1.oninput = toCustom; hr.oninput = toCustom;
-        row.style.flexWrap = 'nowrap'; row.style.gap = '4px'; s1.style.width = e1.style.width = '122px'; hr.style.width = '90px';
+        row.classList.add('wk-slot'); row.style.gap = '4px'; s1.style.width = e1.style.width = '122px'; hr.style.width = '90px';
         row.append(s1, el('span', null, '〜'), e1, el('span', null, '時給'), hr, el('span', null, '円'), del);
         slotRows.push(o); slotBox.append(row);
       };
@@ -237,7 +243,7 @@
       more.onclick = () => { if (slotRows.length >= 5) return toast('時間は5つまでです'); const last = slotRows[slotRows.length - 1].get(); addSlot({ start: last.end || '13:00', end: last.end && last.end < '23:00' ? `${String(Math.min(23, Number(last.end.slice(0, 2)) + 3)).padStart(2, '0')}:${last.end.slice(3)}` : '16:00', hourly: null, rate: day.rate }); toCustom(); };
       b.append(more, el('small', 'muted', '時給は空なら、いつもの時給（この日だけ。代わりの先生にも使えます）'));
       const hr = { get value() { const v = slotRows[0].get().hourly; return v == null ? '' : String(v); } };
-      ({ normal: rN, off: rO, closed: rX, custom: rC }[cur] || rO).checked = true;
+      ({ normal: rN, off: rO, closed: rX, custom: rC }[cur] || rC).checked = true;
       if (day.status === 'sub') b.append(el('small', 'muted', `${day.subFor.name}先生の代わりの日です。休みにすると、この代わりは消えます（${day.subFor.name}先生の休みはそのまま）。`));
       const acts = el('div', 'dialog-actions');
       const cancel = el('button', 'btn secondary', 'やめる'); cancel.type = 'button'; cancel.onclick = () => dlg.close();
@@ -253,7 +259,7 @@
         }
         if (day.status === 'closed') { try { await api('PUT', '/api/admin/work/closed', { day: day.day, on: false }); } catch (e) { return toast(e.message); } }
         let body = { userId: t.id, day: day.day, status: v };
-        if (v === 'off' && !day.scheduled.length) body = { userId: t.id, day: day.day, status: 'normal' }; // 予定のない日：記録を消す
+        if (v === 'deleted' && !confirm(`${md(day.day)}の勤務を削除しますか？（カレンダーから消えて、給料にも入りません）`)) return;
         if (v === 'off' && day.scheduled.length && ss.value) Object.assign(body, { subId: Number(ss.value), hourly: hr.value === '' ? null : Number(hr.value) });
         if (v === 'custom') Object.assign(body, { slots: slotRows.map(o => o.get()) });
         dlg.close(); await call('PUT', '/api/admin/work/day', body, '保存しました');

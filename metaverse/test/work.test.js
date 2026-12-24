@@ -63,6 +63,13 @@ test('休み＋代わりの先生・時間を変える・日を足す・休校',
   assert.equal((await http('PUT', '/api/admin/work/closed', { day: '2026-12-24', on: false }, owner)).status, 200);
   assert.equal(T(await view(), haru.id).days.find(d => d.day === '2026-12-24').status, 'off');
   assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-24', status: 'normal' }, owner)).status, 200);
+  // 削除：その日はカレンダーにも計算にも出ない。予定どおりにもどすと、時間割にもどる
+  const n0 = T(await view(), haru.id).minutes;
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-17', status: 'deleted' }, owner)).status, 200);
+  const dv = T(await view(), haru.id);
+  assert.equal(dv.days.find(d => d.day === '2026-12-17'), undefined); assert.equal(dv.minutes, n0 - 120);
+  assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-17', status: 'normal' }, owner)).status, 200);
+  assert.equal(T(await view(), haru.id).days.find(d => d.day === '2026-12-17').status, 'normal');
   // 予定どおりにもどすと、代わりも消える
   assert.equal((await http('PUT', '/api/admin/work/day', { userId: haru.id, day: '2026-12-03', status: 'normal' }, owner)).status, 200);
   assert.equal(T(await view(), aiju.id).workDays, 10);
