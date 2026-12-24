@@ -212,6 +212,8 @@ export interface PrepSettlement { id: ID; side?: Side; dayId: ID; person: string
 
 /** 女子の会計係が男子から月謝を預かった記録 */
 export interface FeeTransfer { id: ID; month: string; amount: number; date: string; txId?: ID }
+/** 男子の会計係が女子の会計係に月謝を渡した記録（女子が「預かった」を押すまでは確認待ち） */
+export interface FeeHandover { id: ID; month: string; amount: number; date: string }
 
 /** 合宿：みんなから合宿費を集め、支払いをして、余りは部費へ・不足はみんなから追加で集める */
 export type CampRole = 'player' | 'parent';
@@ -292,6 +294,7 @@ export interface AppData {
   prepSettlements: PrepSettlement[];
   txs: Tx[];
   feeTransfers?: FeeTransfer[];
+  feeHandovers?: FeeHandover[];
   camps?: Camp[];
   /** 画面に表示中の男子・女子（その時だけの値で、保存・共有はしない） */
   side?: Side;

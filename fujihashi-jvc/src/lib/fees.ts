@@ -157,6 +157,23 @@ export function receiveBoysFees(d: AppData, month: string, amount: number, date 
   return tx;
 }
 
+/** 男子の会計係が「女子の会計係に渡す」を押した記録（全員の集金が済んだ月だけ） */
+export function handOverBoysFees(full: AppData, month: string, date = today()) {
+  const m = boysFeeMonths(full).find((x) => x.month === month);
+  if (!m || m.billed === 0) throw new AppError('この月の月謝袋がありません');
+  if (m.unpaid > 0) throw new AppError(`まだ ${m.unpaid}家庭 が未回収です`);
+  if (m.rest <= 0) throw new AppError('渡す月謝はありません');
+  const h = { id: uid('fh_'), month, amount: m.rest, date };
+  full.feeHandovers = [...(full.feeHandovers ?? []), h];
+  return h;
+}
+
+/** その月の「渡した」記録（女子がまだ預かっていない分） */
+export const pendingHandovers = (full: AppData, month?: string) => {
+  const got = boysFeeMonths(full);
+  return (full.feeHandovers ?? []).filter((h) => (!month || h.month === month) && (got.find((x) => x.month === h.month)?.rest ?? 0) > 0);
+};
+
 /**
  * 以前の版で出納帳に入れていた月謝を外す（集金チェックは残す）。
  * 取引は「取消」扱いにして履歴を残し、現金残高・CSV からは除く。

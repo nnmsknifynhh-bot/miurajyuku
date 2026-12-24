@@ -1362,3 +1362,21 @@ describe('準備金: 当番「森」と購入者「森母」を同じ人とし�
     expect(gs[0].diff).toBe(-2375);
   });
 });
+
+import { handOverBoysFees, pendingHandovers } from '../src/lib/fees';
+describe('男子: 女子の会計係に渡す', () => {
+  it('未回収があると渡せず、全員そろうと渡せる。女子が預かると確認待ちが消える', () => {
+    let full = sampleData();
+    const b = sideView(full, 'boys');
+    const mo = b.bills.find((x) => outstanding(x) > 0)!.month;
+    expect(() => handOverBoysFees(b, mo)).toThrow(/未回収/);
+    for (const x of b.bills.filter((y) => y.month === mo && outstanding(y) > 0)) collectFee(b, x.id, outstanding(x));
+    const h = handOverBoysFees(b, mo, '2026-12-31');
+    full = mergeSide(full, b, 'boys');
+    expect(pendingHandovers(full, mo).length).toBe(1);
+    const g = sideView(full, 'girls');
+    receiveBoysFees(g, mo, h.amount);
+    full = mergeSide(full, g, 'girls');
+    expect(pendingHandovers(full, mo).length).toBe(0);
+  });
+});

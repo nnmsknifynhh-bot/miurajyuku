@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store';
 import { Amt, Card, Check, Field, Modal, NumInput, TopBar, useRecordDate } from '../components/ui';
-import { JOIN_LABEL, autoFee, cancelJoin, collectJoin, householdFee, joinAmount, joinDue, boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, feeDepositStatus, feesMonthlyDeposit, depositFees, joinToCash, outstanding, receiveBoysFees, removeCollection } from '../lib/fees';
+import { JOIN_LABEL, autoFee, cancelJoin, collectJoin, householdFee, joinAmount, joinDue, boysFeeMonths, collectFee, collected, createBills, feeDueDate, feesToCash, feeDepositStatus, feesMonthlyDeposit, depositFees, joinToCash, outstanding, receiveBoysFees, removeCollection, handOverBoysFees, pendingHandovers } from '../lib/fees';
 import { voidTx } from '../lib/ledger';
 import { parseRoster } from '../lib/roster';
 import type { AppData, Household } from '../lib/types';
@@ -56,6 +56,7 @@ export function Fees() {
             <div className="muted">回収期限 {fmtDate(feeDueDate(d, month))}</div>
           </div>
         </div>
+        {d.side !== 'girls' && bills.length > 0 && <HandOverBar month={month} date={date} />}
         <JoinCard date={date} />
         {feesMonthlyDeposit(d) && (() => {
           const st = feeDepositStatus(d, month);
@@ -470,7 +471,7 @@ function FeeTransferCard(props: { date: string }) {
   const [freeMonth, setFreeMonth] = useState(props.date.slice(0, 7));
   const [freeAmt, setFreeAmt] = useState<number | undefined>(undefined);
   // 女子はいつでも表示（男子がアプリで集金を記録していない月も、月と金額を入れて預かれる）
-  if (!months.length && !girls) return null;
+  if (!girls) return null; // 男子は上の「女子の会計係に渡す」を使う
   return (
     <Card title={girls ? '📥 男子から預かった月謝' : '📤 女子の会計係に渡した月謝'}>
       <ul className="list">
@@ -507,14 +508,15 @@ function FeeTransferCard(props: { date: string }) {
                   <div style={{ width: 120 }}>
                     <NumInput value={value} onChange={(n) => setAmt({ ...amt, [m.month]: n })} />
                   </div>
-                  <button className="btn ok" style={{ flex: 1 }} disabled={m.unpaid > 0 || !(value > 0)} onClick={() => update((x) => void receiveBoysFees(x, m.month, value, props.date), `${Number(m.month.slice(5))}月分 男子の月謝 ${yen(value)} を預かりました`)}>
+                  <button className="btn ok" style={{ flex: 1 }} disabled={(m.unpaid > 0 && !pendingHandovers(full, m.month).length) || !(value > 0)} onClick={() => update((x) => void receiveBoysFees(x, m.month, value, props.date), `${Number(m.month.slice(5))}月分 男子の月謝 ${yen(value)} を預かりました`)}>
                     📥 男子から預かった{Number(m.month.slice(5))}月分 {yen(value)} を出納帳に入れる
                   </button>
                 </div>
               )}
               {!girls && m.unpaid > 0 && <div className="muted" style={{ fontSize: 12 }}>まだ {m.unpaid}家庭 が未回収です。全員の集金が済んでから、女子の会計係に渡します。</div>}
               {!girls && m.unpaid === 0 && m.rest > 0 && <div className="alert ok" style={{ display: 'block', fontSize: 13 }}>全員分そろいました。{yen(m.rest)} を女子の会計係に渡してください。</div>}
-              {girls && m.unpaid > 0 && <div className="muted" style={{ fontSize: 12 }}>男子の月謝がまだ {m.unpaid}家庭 未回収です。男子の会計係が全員の集金を記録すると押せるようになります。</div>}
+              {girls && pendingHandovers(full, m.month).map((h) => <div key={h.id} className="alert ok" style={{ display: 'block', fontSize: 13 }}>男子の会計係が {fmtDate(h.date)} に {yen(h.amount)} を渡しました。受け取ったら上のボタンを押してください。</div>)}
+              {girls && m.unpaid > 0 && !pendingHandovers(full, m.month).length && <div className="muted" style={{ fontSize: 12 }}>男子の月謝がまだ {m.unpaid}家庭 未回収です。男子の会計係が全員の集金を記録すると押せるようになります。</div>}
             </li>
           );
         })}
@@ -559,7 +561,7 @@ function JoinCard(props: { date: string }) {
   const { data: d, update } = useStore();
   const due = joinDue(d);
   const done = d.households.flatMap((h) => h.children.filter((c) => c.joinPending && c.entry && c.insurance).map((c) => ({ h, c })));
-  if (!due.length && !done.length) return null;
+  if (!due.length) return null; // 全員受け取ったら表示しない
   return (
     <Card title={`🆕 入部時の受け取り${due.length ? `（未受取 ${due.length}人）` : ''}`}>
       <ul className="list">
@@ -585,5 +587,38 @@ function JoinCard(props: { date: string }) {
       {done.length > 0 && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>受け取り済み: {done.map(({ c }) => c.name).join('、')}</div>}
       <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>名簿で「新しく入部」にチェックした選手が出ます。{joinToCash(d) ? '受け取ると現金残高に入ります。' : '月謝と同じく、受け取りのチェックだけです（現金残高には入りません）。'}</div>
     </Card>
+  );
+}
+
+/** 男子: 月謝の画面の集計のすぐ下。全員の集金が済むと「女子の会計係に渡す」が押せる */
+function HandOverBar(props: { month: string; date: string }) {
+  const { full, update } = useStore();
+  const m = boysFeeMonths(full).find((x) => x.month === props.month);
+  if (!m) return null;
+  const mon = Number(props.month.slice(5));
+  const handed = pendingHandovers(full, props.month);
+  const received = m.transferred > 0 && m.rest <= 0;
+  return (
+    <div className="card" style={{ padding: 12 }}>
+      {received ? (
+        <div className="alert ok" style={{ display: 'block', margin: 0, fontSize: 14 }}>✓ {mon}月分 {yen(m.transferred)} を女子の会計係が預かりました</div>
+      ) : handed.length ? (
+        <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+          <div className="alert warn" style={{ display: 'block', flex: 1, margin: 0, fontSize: 14 }}>📤 {fmtDate(handed[0].date)} に {yen(handed[0].amount)} を渡しました（女子の会計係の確認待ち）</div>
+          <button className="btn small" onClick={() => confirm('「渡した」を取り消しますか？') && update((x) => void (x.feeHandovers = (x.feeHandovers ?? []).filter((h) => h.id !== handed[0].id)), '取り消しました')}>取消</button>
+        </div>
+      ) : (
+        <>
+          <button
+            className="btn primary block"
+            disabled={m.unpaid > 0 || m.rest <= 0}
+            onClick={() => confirm(`${mon}月分の月謝 ${yen(m.rest)} を女子の会計係に渡しますか？`) && update((x) => void handOverBoysFees(x, props.month, props.date), `${mon}月分 ${yen(m.rest)} を女子の会計係に渡しました`)}
+          >
+            📤 女子の会計係に渡す（{mon}月分 {yen(m.rest)}）
+          </button>
+          <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{m.unpaid > 0 ? `全員の受け取りが済むと押せます（未回収 ${m.unpaid}家庭）` : '全員分そろいました。お金を渡したら押してください。'}</div>
+        </>
+      )}
+    </div>
   );
 }
