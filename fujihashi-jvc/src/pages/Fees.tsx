@@ -95,57 +95,21 @@ export function Fees() {
           );
         })()}
         <FeeTransferCard date={date} />
-        <Card title="月謝袋の作成">
-          <div className="stack">
-            <div className="row">
-              <Field label="配布日">
-                <input type="date" value={distDate} onChange={(e) => setDistDate(e.target.value)} />
-              </Field>
-              <button className="btn primary" style={{ alignSelf: 'flex-end' }} onClick={create}>
-                {Number(month.slice(5))}月分を作成
-              </button>
-            </div>
-            <div className="muted">在籍中の家庭ぶん作成します（作成済みの家庭は変わりません）。回収期限のルールは設定で変更できます（要確認事項）。</div>
-            {bills.length > 0 && (
-              <button
-                className="btn small danger"
-                style={{ alignSelf: 'flex-start' }}
-                onClick={() => {
-                  const del = bills.filter((b) => b.collections.length === 0);
-                  const kept = bills.length - del.length;
-                  if (!del.length) return toast({ text: '集金済みの記録がある月謝袋は削除できません（先に集金チェックを取り消してください）', err: true });
-                  if (!confirm(`${Number(month.slice(5))}月分の月謝袋 ${del.length}件を削除しますか？${kept ? `\n（回収記録がある ${kept}件は残します）` : ''}`)) return;
-                  const ids = new Set(del.map((b) => b.id));
-                  update((x) => void (x.bills = x.bills.filter((b) => !ids.has(b.id))), `${Number(month.slice(5))}月分の月謝袋を${del.length}件削除しました`);
-                }}
-              >
-                🗑 {Number(month.slice(5))}月分の月謝袋を削除
-              </button>
-            )}
-          </div>
-        </Card>
-        {(() => {
-          const missing = d.households.filter((h) => h.active && !h.feeOtherSide && !bills.some((b) => b.householdId === h.id));
-          if (!missing.length) return null;
-          const noFee = missing.filter((h) => householdFee(d.settings, h) === null);
-          return (
-            <Card title={`⚠️ ${Number(month.slice(5))}月分の月謝袋がまだない家庭（${missing.length}）`}>
-              <div className="stack">
-                <div className="muted">{missing.map((h) => `${h.name}${householdFee(d.settings, h) === null ? (h.feeAuto ? '（学年 要確認）' : '（金額 要確認）') : ''}`).join('、')}</div>
-                {noFee.length > 0 && (
-                  <div className="alert warn">
-                    金額が「要確認」の家庭は作成できません。<a href="#/households">名簿</a>で家庭を開き、月謝の金額を入れて「保存」を押してください。
-                  </div>
-                )}
-                {missing.length > noFee.length && (
-                  <button className="btn primary" onClick={create}>
-                    残りの{missing.length - noFee.length}家庭の月謝袋を作成
-                  </button>
-                )}
+        {bills.length === 0 && (
+          <Card title="月謝袋の作成">
+            <div className="stack">
+              <div className="row">
+                <Field label="配布日">
+                  <input type="date" value={distDate} onChange={(e) => setDistDate(e.target.value)} />
+                </Field>
+                <button className="btn primary" style={{ alignSelf: 'flex-end' }} onClick={create}>
+                  {Number(month.slice(5))}月分を作成
+                </button>
               </div>
-            </Card>
-          );
-        })()}
+              <div className="muted">在籍中の家庭ぶん作成します。回収期限のルールは設定で変更できます（要確認事項）。</div>
+            </div>
+          </Card>
+        )}
         {dateBar}
         <Card title="家庭ごとの状況">
           {bills.length === 0 ? (
@@ -204,6 +168,47 @@ export function Fees() {
             </ul>
           )}
         </Card>
+        {bills.length > 0 && (() => {
+          const missing = d.households.filter((h) => h.active && !h.feeOtherSide && !bills.some((b) => b.householdId === h.id));
+          const noFee = missing.filter((h) => householdFee(d.settings, h) === null);
+          const mo = Number(month.slice(5));
+          return (
+            <Card title="➕ 途中で入部した家庭を追加">
+              <div className="stack">
+                <div className="muted" style={{ fontSize: 13 }}>
+                  先に<a href="#/households">名簿</a>で家庭を登録してください（「新しく入部」にチェックすると入会金・スポーツ保険の確認も出ます）。登録すると、ここに出ます。
+                </div>
+                {missing.length > 0 ? (
+                  <>
+                    <div>{mo}月分の月謝袋がない家庭：{missing.map((h) => `${h.name}${householdFee(d.settings, h) === null ? (h.feeAuto ? '（学年 要確認）' : '（金額 要確認）') : ''}`).join('、')}</div>
+                    {noFee.length > 0 && <div className="alert warn">金額が「要確認」の家庭は追加できません。名簿で家庭を開き、月謝の金額を入れて「保存」を押してください。</div>}
+                    {missing.length > noFee.length && (
+                      <button className="btn primary" onClick={create}>
+                        {missing.length - noFee.length}家庭の{mo}月分の月謝袋を追加
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="muted" style={{ fontSize: 13 }}>在籍中の家庭は、すべて{mo}月分の月謝袋があります。</div>
+                )}
+                <button
+                  className="btn small danger"
+                  style={{ alignSelf: 'flex-start', marginTop: 6 }}
+                  onClick={() => {
+                    const del = bills.filter((b) => b.collections.length === 0);
+                    const kept = bills.length - del.length;
+                    if (!del.length) return toast({ text: '集金済みの記録がある月謝袋は削除できません（先に集金チェックを取り消してください）', err: true });
+                    if (!confirm(`${mo}月分の月謝袋 ${del.length}件を削除しますか？${kept ? `\n（回収記録がある ${kept}件は残します）` : ''}`)) return;
+                    const ids = new Set(del.map((b) => b.id));
+                    update((x) => void (x.bills = x.bills.filter((b) => !ids.has(b.id))), `${mo}月分の月謝袋を${del.length}件削除しました`);
+                  }}
+                >
+                  🗑 {mo}月分の月謝袋を削除（作り直すとき）
+                </button>
+              </div>
+            </Card>
+          );
+        })()}
         <p className="muted">
           {feesToCash(d)
             ? '月謝は受け取ると現金残高（出納帳）に入金として記録されます。'
