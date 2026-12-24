@@ -512,6 +512,8 @@ function FeeTransferCard(props: { date: string }) {
                   </button>
                 </div>
               )}
+              {!girls && m.unpaid > 0 && <div className="muted" style={{ fontSize: 12 }}>まだ {m.unpaid}家庭 が未回収です。全員の集金が済んでから、女子の会計係に渡します。</div>}
+              {!girls && m.unpaid === 0 && m.rest > 0 && <div className="alert ok" style={{ display: 'block', fontSize: 13 }}>全員分そろいました。{yen(m.rest)} を女子の会計係に渡してください。</div>}
               {girls && m.unpaid > 0 && <div className="muted" style={{ fontSize: 12 }}>男子の月謝がまだ {m.unpaid}家庭 未回収です。男子の会計係が全員の集金を記録すると押せるようになります。</div>}
             </li>
           );
@@ -540,7 +542,7 @@ function FeeTransferCard(props: { date: string }) {
           </button>
         </div>
       )}
-      <div className="muted">{girls ? '預かった月謝は女子の現金残高に入金として記録されます（出納帳の科目「月謝預かり（男子から）」）。' : '女子の会計係が「預かった」を記録すると、ここに表示されます。'}</div>
+      <div className="muted">{girls ? '預かった月謝は女子の現金残高に入金として記録されます（出納帳の科目「月謝預かり（男子から）」）。' : '男子の会計係は、ここでは何も押しません。全員の集金を記録したら、月謝袋のお金を女子の会計係に渡してください。女子の会計係が「男子から預かった〇月分 を出納帳に入れる」を押すと、ここに「✓ 預かり」と出ます。'}</div>
     </Card>
   );
 }
