@@ -2573,7 +2573,7 @@
         }
         ctx.restore();
       } else vipSitAt.delete(s.seat);
-      const label = s.name ? '⭐' + (s.name.length > 4 ? s.name.slice(0, 4) : s.name) : '⭐';
+      const label = s.name ? '⭐' + (s.name.length > 10 ? s.name.slice(0, 10) + '…' : s.name) : '⭐'; // 名前はできるだけ全部出す（とても長いときだけ10文字で切る）
       ctx.font = 'bold 8px sans-serif';
       const w = Math.max(14, ctx.measureText(label).width + 6), px = (sx + 0.5) * T, py = deskY < sy ? (sy + 1) * T + 3 : (deskY + 0.5) * T - 9; // いつも本人の足もと側に（名札や頭にかくれないように）
       const gr = ctx.createLinearGradient(px - w / 2, 0, px + w / 2, 0);
