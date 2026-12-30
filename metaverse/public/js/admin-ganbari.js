@@ -187,6 +187,24 @@
     const addVacBtn = el('button', 'btn small secondary', '＋ 休みを足す'); addVacBtn.type = 'button';
     addVacBtn.onclick = () => addVac({ name: ['夏休み', '冬休み', '春休み'][vacRows.length % 3] });
     vacBox.append(vacList, addVacBtn);
+    // 🔥 がとぎれない日（年末年始など）：この日に休んでも🔥は消えない
+    const sfBox = el('div', 'gb-box');
+    sfBox.append(el('b', null, '🔥 がとぎれない日（年末年始・お盆など）'), el('p', 'muted', 'この期間は、自習を休んでも🔥が消えません（祝日と同じあつかい）。勉強した日は、ふつうに🔥が1日ふえます。小学生・中学生・一般の全員に使います（高校生は週で数えるので関係ありません）。'));
+    const sfList = el('div', 'gb-vacs');
+    const sfRows = [];
+    const addSf = (v) => {
+      const row = el('div', 'gb-row');
+      const nm = el('input'); nm.value = v.name || ''; nm.placeholder = '名前（例：年末年始）'; nm.maxLength = 20; nm.style.width = '9em';
+      const st = dateInput(v.start || ''), en = dateInput(v.end || '');
+      const del = el('button', 'btn small secondary', '消す'); del.type = 'button';
+      const item = { nm, st, en };
+      del.onclick = () => { row.remove(); sfRows.splice(sfRows.indexOf(item), 1); };
+      row.append(nm, st, el('span', null, '〜'), en, del); sfList.append(row); sfRows.push(item);
+    };
+    (c.streakFree || []).forEach(addSf);
+    const addSfBtn = el('button', 'btn small secondary', '＋ 日を足す'); addSfBtn.type = 'button';
+    addSfBtn.onclick = () => addSf({ name: '' });
+    sfBox.append(sfList, addSfBtn);
     const saveRule = el('button', 'btn', '保存する');
     saveRule.onclick = () => {
       const y = window.scrollY;
@@ -198,11 +216,12 @@
         es: es.value(),
         hs3: { ...hs3.value(), separate: h3sep[1].checked },
         ad: { ...ad.value(), medals: adMedalInputs.map(([mi, pi]) => ({ minutes: Number(mi.value), points: Number(pi.value) })) },
+        streakFree: sfRows.filter(r => r.st.value && r.en.value).map(r => ({ name: r.nm.value.trim() || 'お休み', start: r.st.value, end: r.en.value })),
         vacations: vacRows.filter(r => r.st.value && r.en.value).map(r => ({ name: r.nm.value.trim() || '休み', start: r.st.value, end: r.en.value })),
         hs: { ...hs.value(), medals: medalInputs.map(([mi, pi]) => ({ minutes: Number(mi.value), points: Number(pi.value) })), lateMinutes: Number(hsLate.value) },
       }, '数え方を保存しました').then(ok => { if (ok) load(root, ctx).then(() => window.scrollTo(0, y)); });
     };
-    rule.append(jh.box, es.box, hs.box, hs3.box, ad.box, vacBox, grid, sgBox, seat[0], cam[0], saveRule);
+    rule.append(jh.box, es.box, hs.box, hs3.box, ad.box, vacBox, grid, sgBox, sfBox, seat[0], cam[0], saveRule);
 
     // ═════ 🎒 小学生ショップ ═════
     {
@@ -430,6 +449,24 @@
       const addRow = el('div', 'gb-row'); addRow.append(addDay, el('b', null, '＋'), addMin, el('span', null, '分'), addBtn);
       range.append(el('small', 'muted', '日をえらんで時間を足す（例：今日に＋120分。マイナスで減らせます）：'), addRow);
       range.append(el('small', 'muted', '足した分は「ポイントになる時間」にも入ります。自動で数える時間は、足したあともふえ続けます。'));
+      // 🔥だけつなげる日（病気・旅行など）：ポイント・自習時間はつかない
+      const fBox = el('div', 'gb-box');
+      fBox.append(el('b', null, '🔥 だけつなげる日（この生徒だけ）'), el('small', 'muted', '病気・旅行などで来られない日に。休んでも🔥が消えません。ポイントと自習時間はつきません（時間を足すとポイントもつくので、🔥だけ守りたいときはこちら）。'));
+      const fRow = el('div', 'gb-row'); const fDay = dateInput(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10));
+      const fAdd = el('button', 'btn small', '🔥 つなげる日にする'); fAdd.type = 'button';
+      const fList = el('div', 'gb-row');
+      const drawFree = (days) => {
+        fList.textContent = '';
+        if (!days.length) fList.append(el('span', 'muted', 'まだありません'));
+        for (const d of days) {
+          const chip = el('button', 'btn small secondary', `${d.replace(/-/g, '/')} ✕`); chip.type = 'button'; chip.title = 'やめる';
+          chip.onclick = async () => { try { const r = await api('PUT', `/api/admin/ganbari/students/${s.id}/free-days/${d}`, { on: false }); drawFree(r.days); toast('やめました'); loadStudents(); } catch (e) { toast(e.message); } };
+          fList.append(chip);
+        }
+      };
+      fAdd.onclick = async () => { if (!fDay.value) return toast('日付をえらんでください'); try { const r = await api('PUT', `/api/admin/ganbari/students/${s.id}/free-days/${fDay.value}`, { on: true }); drawFree(r.days); toast(`${fDay.value.replace(/-/g, '/')} を🔥だけつなげる日にしました（いまの🔥${r.streak}）`); loadStudents(); } catch (e) { toast(e.message); } };
+      fRow.append(fDay, fAdd); fBox.append(fRow, fList); range.append(fBox);
+      api('GET', `/api/admin/ganbari/students/${s.id}/free-days`).then(r => drawFree(r.days)).catch(() => drawFree([]));
       const list = body.querySelector('.gb-days');
       async function refresh() {
         const t = terms.find(x => x.key === sel.value);

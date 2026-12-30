@@ -82,6 +82,48 @@ test('授業の曜日：その曜日は🔥がとぎれない（管理画面で�
   db.prepare('DELETE FROM study_days WHERE user_id = ? AND day >= ?').run(U.b1.id, base0);
 });
 
+test('🔥がとぎれない日：オーナーが決めた期間（年末年始など）は、休んでも🔥が消えない', () => {
+  // はじめから年末年始（12/31〜1/3）が入っている
+  assert.deepEqual(G.getConfig().streakFree.map(f => [f.start, f.end]), [['2026-12-31', '2027-01-03']]);
+  const base0 = G.addDays(T2(), 90);
+  const d = [0, 1, 2, 3].map(i => G.addDays(base0, i));
+  // 1日目と4日目だけ自習。2・3日目を休む
+  for (const day of [d[0], d[3]]) db.prepare('INSERT OR REPLACE INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, 0, 90)').run(U.b1.id, day);
+  const isOff = (x) => require('../server/holidays').isHoliday(x);
+  if (isOff(d[1]) || isOff(d[2])) return; // 祝日にあたったら、このテストはとばす
+  assert.equal(G.streak(U.b1.id, at(d[3], '23:00')), 1, '決めていないと、とぎれる');
+  assert.match(G.setConfig({ streakFree: [{ name: 'x', start: d[2], end: d[1] }] }), /正しくありません/);
+  assert.equal(G.setConfig({ streakFree: [...G.getConfig().streakFree, { name: 'テスト休み', start: d[1], end: d[2] }] }), null);
+  assert.equal(G.streak(U.b1.id, at(d[3], '23:00')), 2, '🔥がとぎれない日は、とばしてつなげる');
+  // 休みの日に勉強したら、1日に数える
+  db.prepare('INSERT OR REPLACE INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, 0, 90)').run(U.b1.id, d[1]);
+  assert.equal(G.streak(U.b1.id, at(d[3], '23:00')), 3);
+  assert.equal(G.setConfig({ streakFree: [{ name: '年末年始', start: '2026-12-31', end: '2027-01-03' }] }), null);
+  db.prepare('DELETE FROM study_days WHERE user_id = ? AND day >= ?').run(U.b1.id, base0);
+});
+
+test('🔥だけつなげる日（生徒ごと）：休んでも🔥は消えない。ポイントと自習時間はつかない。ほかの生徒には関係ない', async () => {
+  const base0 = G.addDays(T2(), 160);
+  const d = [0, 1, 2].map(i => G.addDays(base0, i));
+  if (require('../server/holidays').isHoliday(d[1])) return;
+  for (const day of [d[0], d[2]]) db.prepare('INSERT OR REPLACE INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, 0, 90)').run(U.b1.id, day);
+  for (const day of [d[0], d[2]]) db.prepare('INSERT OR REPLACE INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, 0, 90)').run(U.a1.id, day);
+  assert.equal(G.streak(U.b1.id, at(d[2], '23:00')), 1);
+  const a0 = G.streak(U.a1.id, at(d[2], '23:00'));
+  const p0 = G.points(U.b1.id, at(d[2], '23:00'));
+  assert.equal((await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/2026-13-99`, { on: true }, owner)).status, 400);
+  const r = await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/${d[1]}`, { on: true }, owner);
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.ok(r.data.days.includes(d[1]));
+  assert.equal(G.streak(U.b1.id, at(d[2], '23:00')), 2, 'この生徒は、とばしてつなげる');
+  assert.equal(G.streak(U.a1.id, at(d[2], '23:00')), a0, 'ほかの生徒は変わらない');
+  assert.deepEqual(G.points(U.b1.id, at(d[2], '23:00')), p0, 'ポイントは変わらない');
+  assert.equal(G.dayAll(U.b1.id, d[1]), 0, '自習時間はつかない');
+  assert.equal((await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/${d[1]}`, { on: true }, U.b1.cookie || '')).status >= 400, true, '生徒は使えない');
+  assert.equal((await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/${d[1]}`, { on: false }, owner)).status, 200);
+  assert.equal(G.streak(U.b1.id, at(d[2], '23:00')), 1);
+  db.prepare('DELETE FROM study_days WHERE user_id IN (?, ?) AND day >= ?').run(U.b1.id, U.a1.id, base0);
+});
+
 test('自習時間：数える時間帯・1日の上限・カメラの条件はオーナーが決められる', () => {
   const day = T2();
   assert.equal(G.setConfig({ window: { start: '18:00', end: '22:00' }, dailyCap: 10, requireCamera: true }), null);
