@@ -187,6 +187,24 @@
     const addVacBtn = el('button', 'btn small secondary', '＋ 休みを足す'); addVacBtn.type = 'button';
     addVacBtn.onclick = () => addVac({ name: ['夏休み', '冬休み', '春休み'][vacRows.length % 3] });
     vacBox.append(vacList, addVacBtn);
+    // 🔥 がとぎれない日（年末年始など）：この日に休んでも🔥は消えない
+    const sfBox = el('div', 'gb-box');
+    sfBox.append(el('b', null, '🔥 がとぎれない日（年末年始・お盆など）'), el('p', 'muted', 'この期間は、自習を休んでも🔥が消えません（祝日と同じあつかい）。勉強した日は、ふつうに🔥が1日ふえます。小学生・中学生・一般の全員に使います（高校生は週で数えるので関係ありません）。'));
+    const sfList = el('div', 'gb-vacs');
+    const sfRows = [];
+    const addSf = (v) => {
+      const row = el('div', 'gb-row');
+      const nm = el('input'); nm.value = v.name || ''; nm.placeholder = '名前（例：年末年始）'; nm.maxLength = 20; nm.style.width = '9em';
+      const st = dateInput(v.start || ''), en = dateInput(v.end || '');
+      const del = el('button', 'btn small secondary', '消す'); del.type = 'button';
+      const item = { nm, st, en };
+      del.onclick = () => { row.remove(); sfRows.splice(sfRows.indexOf(item), 1); };
+      row.append(nm, st, el('span', null, '〜'), en, del); sfList.append(row); sfRows.push(item);
+    };
+    (c.streakFree || []).forEach(addSf);
+    const addSfBtn = el('button', 'btn small secondary', '＋ 日を足す'); addSfBtn.type = 'button';
+    addSfBtn.onclick = () => addSf({ name: '' });
+    sfBox.append(sfList, addSfBtn);
     const saveRule = el('button', 'btn', '保存する');
     saveRule.onclick = () => {
       const y = window.scrollY;
@@ -198,11 +216,12 @@
         es: es.value(),
         hs3: { ...hs3.value(), separate: h3sep[1].checked },
         ad: { ...ad.value(), medals: adMedalInputs.map(([mi, pi]) => ({ minutes: Number(mi.value), points: Number(pi.value) })) },
+        streakFree: sfRows.filter(r => r.st.value && r.en.value).map(r => ({ name: r.nm.value.trim() || 'お休み', start: r.st.value, end: r.en.value })),
         vacations: vacRows.filter(r => r.st.value && r.en.value).map(r => ({ name: r.nm.value.trim() || '休み', start: r.st.value, end: r.en.value })),
         hs: { ...hs.value(), medals: medalInputs.map(([mi, pi]) => ({ minutes: Number(mi.value), points: Number(pi.value) })), lateMinutes: Number(hsLate.value) },
       }, '数え方を保存しました').then(ok => { if (ok) load(root, ctx).then(() => window.scrollTo(0, y)); });
     };
-    rule.append(jh.box, es.box, hs.box, hs3.box, ad.box, vacBox, grid, sgBox, seat[0], cam[0], saveRule);
+    rule.append(jh.box, es.box, hs.box, hs3.box, ad.box, vacBox, grid, sgBox, sfBox, seat[0], cam[0], saveRule);
 
     // ═════ 🎒 小学生ショップ ═════
     {

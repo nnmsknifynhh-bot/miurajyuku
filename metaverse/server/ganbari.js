@@ -142,6 +142,7 @@ function defaults(today = jst()) {
     window2: null,         // 2つ目の時間帯（夜）。使わないときは null
     dailyCap: 300,         // 1日に数える上限（分）
     holidaySat: true, vacationSat: true, // 祝日・長い休みは土曜日と同じ数え方（曜日ごとの設定のときだけ意味がある）
+    streakFree: [],        // 🔥がとぎれない日：[{ name, start, end }]（休んでも🔥は消えない。勉強した日は1日に数える）
     vacations: [],         // 長い休み：[{ name: '夏休み', start: 'YYYY-MM-DD', end: 'YYYY-MM-DD' }]（中・高・小で共通）
     weekly: null,          // 曜日ごとの数え方（null＝毎日同じ）。[日,月,…,土] の7つ：{ on, start, end, start2, end2, cap }（夜を使わないときは start2/end2 が null）
     requireSeat: true,     // 席に座っているときだけ数える
@@ -215,6 +216,11 @@ function getConfig() {
     saved.es = { ...ES_RULES(), ...(saved.es || {}), esV1: true };
     saved.streakByGrade = { ...Object.fromEntries(ES_GRADES.map(g => [g, ES_STREAK_MIN])), ...(saved.streakByGrade || d.streakByGrade) };
     saved.esV1 = true;
+    setSetting('ganbari', JSON.stringify(saved));
+  }
+  if (!saved.streakFreeV1) { // 🔥がとぎれない日を足したとき、年末年始（12/31〜1/3）を入れておく（1回だけ）
+    saved.streakFree = [{ name: '年末年始', start: '2026-12-31', end: '2027-01-03' }, ...(saved.streakFree || [])];
+    saved.streakFreeV1 = true;
     setSetting('ganbari', JSON.stringify(saved));
   }
   if (Array.isArray(saved.esItems) && saved.hairV1 && !saved.hairV2) { saved.esItems = [...new Set([...saved.esItems, 'h_bob'])]; saved.hairV2 = true; setSetting('ganbari', JSON.stringify(saved)); }
@@ -389,6 +395,16 @@ function setConfig(patch, actorId) {
       vs.push({ name, start: v.start, end: v.end });
     }
     c.vacations = vs.sort((a, b) => a.start.localeCompare(b.start));
+  }
+  if (p.streakFree !== undefined) { // 🔥がとぎれない日：[{ name, start, end }]
+    if (!Array.isArray(p.streakFree) || p.streakFree.length > 30) return '🔥がとぎれない日が正しくありません';
+    const fs = [];
+    for (const v of p.streakFree) {
+      const name = cleanText(v && v.name, 20) || 'お休み';
+      if (!v || !RE_DAY.test(v.start || '') || !RE_DAY.test(v.end || '') || v.start > v.end) return `🔥がとぎれない日「${name}」の期間が正しくありません`;
+      fs.push({ name, start: v.start, end: v.end });
+    }
+    c.streakFree = fs.sort((a, b) => a.start.localeCompare(b.start));
   }
   if (p.hs !== undefined) {
     const h = p.hs || {};
@@ -674,7 +690,9 @@ function streak(userId, date = new Date()) {
   const classDays = new Set(cu && cu.class_days ? cu.class_days.split(',').map(Number) : []);
   // 保護者会の日・その生徒の授業の曜日も、とばしてつなげる
   // 祝日も、とばしてつなげる（休んでも🔥は消えない。勉強した日は1日に数える）
-  const off = (d) => !ruleFor(d, c).on || md.has(d) || classDays.has(weekdayOf(d)) || isHoliday(d);
+  // オーナーが決めた「🔥がとぎれない日」（年末年始など）も、とばしてつなげる
+  const free = (c.streakFree || []);
+  const off = (d) => !ruleFor(d, c).on || md.has(d) || classDays.has(weekdayOf(d)) || isHoliday(d) || free.some(f => d >= f.start && d <= f.end);
   // 1日だけ休んでも、次の日にまた来れば：🔥30以上（VIP席）→🔥20から、🔥20〜29→🔥10から（2日以上休むと0から）
   const lim = { left: 800 };
   const runFrom = (start) => {
