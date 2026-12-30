@@ -79,6 +79,16 @@ if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'visit_da
 }
 // 生徒ごとの授業の曜日（例 '2,5'＝火・金）。その曜日は🔥がとぎれない（自習すれば1日に数える）
 if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'class_days')) db.exec('ALTER TABLE users ADD COLUMN class_days TEXT');
+// 生徒ごとの「🔥だけつなげる日」（病気・旅行など）。ポイント・自習時間は足さない
+db.exec('CREATE TABLE IF NOT EXISTS streak_free_days (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, day))');
+const freeDaysOf = (userId) => db.prepare('SELECT day FROM streak_free_days WHERE user_id = ? ORDER BY day DESC LIMIT 200').all(userId).map(r => r.day);
+function setFreeDay(userId, day, on, actorId) {
+  if (!RE_DAY.test(day || '') || isNaN(Date.parse(day + 'T00:00:00Z')) || new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) !== day) return '日付が正しくありません';
+  if (on) db.prepare('INSERT OR IGNORE INTO streak_free_days (user_id, day, created_at) VALUES (?, ?, ?)').run(userId, day, new Date().toISOString());
+  else db.prepare('DELETE FROM streak_free_days WHERE user_id = ? AND day = ?').run(userId, day);
+  audit(actorId, 'ganbari.streak_free_day', String(userId), { day, on: !!on });
+  return null;
+}
 function normClassDays(v) {
   if (v == null || (Array.isArray(v) && !v.length)) return null;
   if (!Array.isArray(v) || !v.every(d => Number.isInteger(d) && d >= 0 && d <= 6)) return undefined;
@@ -692,7 +702,8 @@ function streak(userId, date = new Date()) {
   // 祝日も、とばしてつなげる（休んでも🔥は消えない。勉強した日は1日に数える）
   // オーナーが決めた「🔥がとぎれない日」（年末年始など）も、とばしてつなげる
   const free = (c.streakFree || []);
-  const off = (d) => !ruleFor(d, c).on || md.has(d) || classDays.has(weekdayOf(d)) || isHoliday(d) || free.some(f => d >= f.start && d <= f.end);
+  const mine = new Set(freeDaysOf(userId)); // この生徒だけの「🔥だけつなげる日」
+  const off = (d) => !ruleFor(d, c).on || md.has(d) || classDays.has(weekdayOf(d)) || isHoliday(d) || mine.has(d) || free.some(f => d >= f.start && d <= f.end);
   // 1日だけ休んでも、次の日にまた来れば：🔥30以上（VIP席）→🔥20から、🔥20〜29→🔥10から（2日以上休むと0から）
   const lim = { left: 800 };
   const runFrom = (start) => {
@@ -1189,6 +1200,7 @@ module.exports = {
   ruleFor, WEEKDAYS, groupOf, rulesSrc, isES, ES_GRADES, esBoughtThisMonth, esPrice,
   SLOTS, EVENTS, currentEvent, dressupOpen, dressupInfo,
   GRADES, NEXT_GRADE, ADULT, isAdult, GENERAL, removeMinutes, ipRuleOf, ipRuleFor, ruleForUser, normIpRule, STAGE_NAMES, SHOP, jst, addDays, getConfig, setConfig, termOf, allTerms, dayTotal, dayAll, allBetween, minutesBetween, daysBetween, setManual, setAdjust, tick,
+  freeDaysOf, setFreeDay,
   streak, points, owned, getEquip, buy, equip, shopFor, setGoal, goalOf, listGoals, reviewGoal, forest, studentSummary, studyDetail, newYear,
   createReport, reportData,
 };

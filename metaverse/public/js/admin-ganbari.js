@@ -449,6 +449,24 @@
       const addRow = el('div', 'gb-row'); addRow.append(addDay, el('b', null, '＋'), addMin, el('span', null, '分'), addBtn);
       range.append(el('small', 'muted', '日をえらんで時間を足す（例：今日に＋120分。マイナスで減らせます）：'), addRow);
       range.append(el('small', 'muted', '足した分は「ポイントになる時間」にも入ります。自動で数える時間は、足したあともふえ続けます。'));
+      // 🔥だけつなげる日（病気・旅行など）：ポイント・自習時間はつかない
+      const fBox = el('div', 'gb-box');
+      fBox.append(el('b', null, '🔥 だけつなげる日（この生徒だけ）'), el('small', 'muted', '病気・旅行などで来られない日に。休んでも🔥が消えません。ポイントと自習時間はつきません（時間を足すとポイントもつくので、🔥だけ守りたいときはこちら）。'));
+      const fRow = el('div', 'gb-row'); const fDay = dateInput(new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10));
+      const fAdd = el('button', 'btn small', '🔥 つなげる日にする'); fAdd.type = 'button';
+      const fList = el('div', 'gb-row');
+      const drawFree = (days) => {
+        fList.textContent = '';
+        if (!days.length) fList.append(el('span', 'muted', 'まだありません'));
+        for (const d of days) {
+          const chip = el('button', 'btn small secondary', `${d.replace(/-/g, '/')} ✕`); chip.type = 'button'; chip.title = 'やめる';
+          chip.onclick = async () => { try { const r = await api('PUT', `/api/admin/ganbari/students/${s.id}/free-days/${d}`, { on: false }); drawFree(r.days); toast('やめました'); loadStudents(); } catch (e) { toast(e.message); } };
+          fList.append(chip);
+        }
+      };
+      fAdd.onclick = async () => { if (!fDay.value) return toast('日付をえらんでください'); try { const r = await api('PUT', `/api/admin/ganbari/students/${s.id}/free-days/${fDay.value}`, { on: true }); drawFree(r.days); toast(`${fDay.value.replace(/-/g, '/')} を🔥だけつなげる日にしました（いまの🔥${r.streak}）`); loadStudents(); } catch (e) { toast(e.message); } };
+      fRow.append(fDay, fAdd); fBox.append(fRow, fList); range.append(fBox);
+      api('GET', `/api/admin/ganbari/students/${s.id}/free-days`).then(r => drawFree(r.days)).catch(() => drawFree([]));
       const list = body.querySelector('.gb-days');
       async function refresh() {
         const t = terms.find(x => x.key === sel.value);

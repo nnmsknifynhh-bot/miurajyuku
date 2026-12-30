@@ -1057,6 +1057,20 @@ admin.get('/ganbari/students/:id/days', requireOwner, (req, res) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return bad(res, '期間が正しくありません');
   res.json({ days: ganbari.daysBetween(Number(req.params.id), from, to) });
 });
+// 🔥だけつなげる日（この生徒だけ。ポイント・自習時間はつかない）
+admin.get('/ganbari/students/:id/free-days', requireOwner, (req, res) => {
+  const target = auth.loadUser(Number(req.params.id));
+  if (!target || target.role !== 'student') return bad(res, '生徒が見つかりません', 404);
+  res.json({ days: ganbari.freeDaysOf(target.id) });
+});
+admin.put('/ganbari/students/:id/free-days/:day', requireOwner, (req, res) => {
+  const target = auth.loadUser(Number(req.params.id));
+  if (!target || target.role !== 'student') return bad(res, '生徒が見つかりません', 404);
+  const err = ganbari.setFreeDay(target.id, req.params.day, req.body.on !== false, req.user.id);
+  if (err) return bad(res, err);
+  realtime.refreshGanbari(target.id);
+  res.json({ ok: true, days: ganbari.freeDaysOf(target.id), streak: ganbari.streak(target.id) });
+});
 admin.put('/ganbari/students/:id/days/:day', requireOwner, (req, res) => {
   const target = auth.loadUser(Number(req.params.id));
   if (!target || target.role !== 'student') return bad(res, '生徒が見つかりません', 404);

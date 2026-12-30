@@ -102,6 +102,28 @@ test('🔥がとぎれない日：オーナーが決めた期間（年末年始�
   db.prepare('DELETE FROM study_days WHERE user_id = ? AND day >= ?').run(U.b1.id, base0);
 });
 
+test('🔥だけつなげる日（生徒ごと）：休んでも🔥は消えない。ポイントと自習時間はつかない。ほかの生徒には関係ない', async () => {
+  const base0 = G.addDays(T2(), 160);
+  const d = [0, 1, 2].map(i => G.addDays(base0, i));
+  if (require('../server/holidays').isHoliday(d[1])) return;
+  for (const day of [d[0], d[2]]) db.prepare('INSERT OR REPLACE INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, 0, 90)').run(U.b1.id, day);
+  for (const day of [d[0], d[2]]) db.prepare('INSERT OR REPLACE INTO study_days (user_id, day, auto_min, all_min) VALUES (?, ?, 0, 90)').run(U.a1.id, day);
+  assert.equal(G.streak(U.b1.id, at(d[2], '23:00')), 1);
+  const a0 = G.streak(U.a1.id, at(d[2], '23:00'));
+  const p0 = G.points(U.b1.id, at(d[2], '23:00'));
+  assert.equal((await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/2026-13-99`, { on: true }, owner)).status, 400);
+  const r = await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/${d[1]}`, { on: true }, owner);
+  assert.equal(r.status, 200, JSON.stringify(r.data)); assert.ok(r.data.days.includes(d[1]));
+  assert.equal(G.streak(U.b1.id, at(d[2], '23:00')), 2, 'この生徒は、とばしてつなげる');
+  assert.equal(G.streak(U.a1.id, at(d[2], '23:00')), a0, 'ほかの生徒は変わらない');
+  assert.deepEqual(G.points(U.b1.id, at(d[2], '23:00')), p0, 'ポイントは変わらない');
+  assert.equal(G.dayAll(U.b1.id, d[1]), 0, '自習時間はつかない');
+  assert.equal((await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/${d[1]}`, { on: true }, U.b1.cookie || '')).status >= 400, true, '生徒は使えない');
+  assert.equal((await http('PUT', `/api/admin/ganbari/students/${U.b1.id}/free-days/${d[1]}`, { on: false }, owner)).status, 200);
+  assert.equal(G.streak(U.b1.id, at(d[2], '23:00')), 1);
+  db.prepare('DELETE FROM study_days WHERE user_id IN (?, ?) AND day >= ?').run(U.b1.id, U.a1.id, base0);
+});
+
 test('自習時間：数える時間帯・1日の上限・カメラの条件はオーナーが決められる', () => {
   const day = T2();
   assert.equal(G.setConfig({ window: { start: '18:00', end: '22:00' }, dailyCap: 10, requireCamera: true }), null);
