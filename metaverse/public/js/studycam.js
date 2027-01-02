@@ -9,7 +9,17 @@
   const MIN_MS = 7 * 60e3, MAX_MS = 13 * 60e3;
 
   function create({ socket, getState, toast }) {
-    const sc = { stream: null, facing: 'user', timer: null, starting: false, lastAt: 0, declined: false };
+    const sc = { stream: null, facing: 'user', timer: null, starting: false, lastAt: 0, declined: false, restarts: 0 };
+    // カメラの映像が止まった（iPad で電池が少ない・時刻の変更・ほかのアプリがカメラを使ったなど）とき、つなぎ直す
+    const stalled = () => !!sc.stream && sc.stream.getVideoTracks().some(t => t.readyState === 'ended' || t.muted);
+    async function restart(why) {
+      if (!sc.stream || sc.starting) return;
+      if (sc.restarts >= 5) return; // 何回やってもだめなときは、くり返さない（「オフ→オン」で直してもらう）
+      sc.restarts++;
+      console.warn('見守りカメラをつなぎ直します:', why);
+      stop(false); await start();
+    }
+    setInterval(() => { if (stalled() && document.visibilityState === 'visible') restart('映像が止まっている'); }, 15000);
 
     const wanted = () => {
       const st = getState();
@@ -33,6 +43,12 @@
         const v = $('#sc-preview');
         v.srcObject = sc.stream;
         await v.play().catch(() => {});
+        for (const t of sc.stream.getVideoTracks()) {
+          t.onended = () => { if (sc.stream && sc.stream.getVideoTracks().includes(t)) restart('カメラが切れた'); };
+          t.onmute = () => setTimeout(() => { if (t.muted && sc.stream && sc.stream.getVideoTracks().includes(t)) restart('カメラが一時停止した'); }, 3000);
+          t.onunmute = () => { sc.restarts = 0; };
+        }
+        setTimeout(() => { if (sc.stream && !stalled()) sc.restarts = 0; }, 20000); // しばらく映っていたら、つなぎ直しの回数をもどす
         socket.emit('study-camera', { on: true });
         sc.declined = false;
         setTimeout(() => capture('auto'), 2000); // 最初の1枚（カメラが明るさに慣れるのを待つ）
@@ -86,6 +102,7 @@
       let bits = 0n;
       for (const v2 of gray) bits = (bits << 1n) | (v2 > avg ? 1n : 0n);
       const fp = bits.toString(16).padStart(16, '0');
+      if (avg < 2 && stalled() && reason !== 'retry') { await restart('真っ黒の写真'); await new Promise(r => setTimeout(r, 2500)); return capture(reason === 'request' ? 'request' : 'retry'); }
       const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.6));
       if (!blob) return;
       try {
@@ -106,7 +123,7 @@
     socket.on('connect', () => { if (sc.stream) socket.emit('study-camera', { on: true }); });
     // 画面に戻ってきたとき、映像が止まっていたら再生し直す
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && sc.stream) { const v = $('#sc-preview'); v.play().catch(() => {}); }
+      if (document.visibilityState === 'visible' && sc.stream) { if (stalled()) restart('画面にもどったとき止まっていた'); else { const v = $('#sc-preview'); v.play().catch(() => {}); } }
     });
 
     function render() {
